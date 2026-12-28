@@ -1,14 +1,15 @@
 // The picking screen: all photos on the left, copies of the selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
-  let picked = [], n = 0, key = '', send = null, owner = false, empty = '';
+  let picked = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null;
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked, name: $('who').value })); } catch {} };
 
   function status() {
     const c = picked.length;
-    $('count').textContent = `${c} / ${n}`;
+    $('got').textContent = c; $('want').textContent = n;
+    if (document.activeElement !== $('goal')) showGoal(n);
     $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All picked' : `${n - c} to go`;
     $('rest').textContent = many(photos.size, 'photo');
     $('clear').disabled = !c;
@@ -16,6 +17,24 @@ const Picker = (() => {
     $('pool').querySelectorAll('.slot').forEach(e => e.remove());
     for (let i = c; i < Math.min(n, c + 60); i++) $('pool').append(el('div', { className: 'slot' }));
   }
+  // The owner changes how many to pick by typing over the number.
+  const showGoal = v => { $('goal').value = v; $('goal').style.width = `${Math.max(1, String(v).length)}ch`; };
+  $('goal').onfocus = () => $('goal').select();
+  $('goal').oninput = () => showGoal($('goal').value.replace(/\D/g, ''));
+  $('goal').onkeydown = e => {
+    if (e.key === 'Escape') showGoal(n);
+    if (e.key === 'Escape' || e.key === 'Enter') $('goal').blur();
+  };
+  $('goal').onblur = guard(async () => {
+    const typed = +$('goal').value, old = n, album = key, v = Math.min(typed, photos.size) || n;
+    showGoal(v);
+    if (typed > photos.size) say(`There are only ${photos.size} photos.`);
+    if (v === old) return;
+    n = v; status();
+    try { await saveGoal(v); }
+    catch (e) { if (album === key) { n = old; status(); } throw e; }
+  });
+
   function tile(p) {
     const t = el('figure', { className: 'tile' });
     t.dataset.id = p.id;
@@ -197,11 +216,13 @@ const Picker = (() => {
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full}], saved?: ids, owner, empty?: text without photos, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full}], saved?: ids, owner, saveGoal?(n), empty?: text without photos, send(name, ids)}
   function open(album) {
     close();
-    ({ owner, send, empty = 'Add photos under Settings.' } = album);
+    ({ owner, send, saveGoal, empty = 'Add photos under Settings.' } = album);
     $('send').hidden = !album.photos.length;
+    $('want').hidden = owner && !!album.photos.length;
+    $('goal').hidden = !$('want').hidden;
     n = Math.min(album.n, album.photos.length);
     key = 'photo-picker:' + album.token;
     const old = recall(), ids = new Set(album.photos.map(p => p.id));
@@ -220,5 +241,5 @@ const Picker = (() => {
     $('pick').hidden = false;
     status();
   }
-  return { open, close, setN(v) { n = Math.min(v, photos.size); status(); } };
+  return { open, close };
 })();

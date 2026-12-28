@@ -187,6 +187,7 @@ async function openAlbum(token, session, stale) {
     // The owner's own picks use the album id, so they can be loaded on any device.
     return Picker.open({ token, n: own.n, owner: true, saved: replies.find(r => r.id === own.id)?.photo_ids,
       photos: rows.map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
+      saveGoal: async v => { ok(await db.from('albums').update({ n: v }).eq('id', own.id)); own.n = v; },
       send: async (name, ids) => {
         await rpc('send_picks', { p_token: token, p_response: own.id, p_name: name, p_photos: ids });
         own.countReplies(ok(await db.from('responses').select('id').eq('album_id', own.id)).length);
@@ -240,19 +241,13 @@ async function repliesPanel(a) {
 }
 
 function settingsPanel(a) {
-  const n = el('input', { id: 'howmany', className: 'field', type: 'number', inputMode: 'numeric', min: 1, max: 999, value: a.n });
-  n.onchange = guard(async () => {
-    const v = Math.min(999, Math.max(1, Math.round(+n.value) || a.n));
-    n.value = v; ok(await db.from('albums').update({ n: v }).eq('id', a.id));
-    a.n = v; Picker.setN(v); say(`Now picking ${v}.`);
-  });
   const more = dropBox(guard(async fs => {
     const now = visit;
     more.choose.disabled = true;
     try { await upload(a.id, fs, (a.photos.at(-1)?.position ?? -1) + 1, k => more.note.textContent = `Uploading ${k} of ${fs.length}`); } finally { more.choose.disabled = false; }
     if (now === visit) route();
   }));
-  panel('Settings', el('label', { htmlFor: 'howmany', textContent: 'How many to pick' }, n), el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
+  panel('Settings', el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
     soft('Deletes the album, its photos and all replies.'),
     twice('Delete album', async () => {
       // Files first: if this fails, the album is still here to try again.
