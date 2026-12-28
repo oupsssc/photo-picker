@@ -89,7 +89,12 @@ dialog{border:0;background:var(--bg);color:var(--ink)}
 .menu .more{display:none;flex:none;width:44px;padding:0;text-align:center;color:var(--soft)}
 @media(hover:hover){#menu>li:hover>.more,#menu>li:focus-within>.more{display:block}#menu>li:hover>.more+.num,#menu>li:focus-within>.more+.num{display:none}}
 #menu>li{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-#actions{width:180px}
+#actions{width:auto;padding:0;border-radius:12px;overflow:hidden}
+#actions li:hover{background:none}
+#actions button{flex:none;min-width:44px;padding:0;display:grid;place-items:center}
+#actions button:hover{background:light-dark(#f0f0f0,#262626)}
+#actions svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+#actions .sure{padding:0 12px;color:light-dark(#dc2626,#f87171);font-weight:600}
 .rename{flex:1;height:44px;padding:0 12px;border:0;outline:0;background:none;user-select:text;-webkit-user-select:text}
 .menu .none{padding:10px 12px;color:var(--soft)}
 .menu .num{flex:none;align-self:center;width:44px;text-align:center;color:var(--soft);font-variant-numeric:tabular-nums}

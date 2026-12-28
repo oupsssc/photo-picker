@@ -158,15 +158,27 @@ const closeActions = () => { if (actions.matches(':popover-open')) actions.hideP
 
 function openActions(li, x, y, keyboard) {
   const { table, id, title } = li.item;
+  const put = () => {              // at the pointer, but within the page
+    const { width, height } = actions.getBoundingClientRect(), page = document.documentElement;
+    actions.style.left = `${Math.max(8, Math.min(x, page.clientWidth - width - 8))}px`;
+    actions.style.top = `${Math.max(8, Math.min(y, page.clientHeight - height - 8))}px`;
+  };
   closeActions();
-  actions.replaceChildren(el('li', {}, el('button', { textContent: 'Rename', onclick: () => { closeActions(); renameRow(li); } })),
-    ...(table === 'picks' ? [el('li', {}, twice('Delete', () => deletePick(id)))] : []));
+  const icon = (name, path, onclick) => { const b = el('button', { ariaLabel: name, onclick }); b.innerHTML = `<svg viewBox="0 0 18 18"><path d="${path}"/></svg>`; return b; };
+  const trash = icon('Delete', 'M3 5h12M7 5V3h4v2M4.5 5l.7 10h7.6l.7-10M7.5 8v4.5M10.5 8v4.5', () => {
+    const sure = el('button', { className: 'sure', textContent: 'Delete?', onclick: guard(async e => {
+      if (e.detail > 1) return;    // the second half of a double click on the icon
+      sure.disabled = true;
+      try { await deletePick(id); } finally { sure.disabled = false; }
+    }) });
+    trash.replaceWith(sure); put(); sure.focus({ focusVisible: false });
+  });
+  const pencil = icon('Rename', 'M3 15l.8-3.4L12 3.4 14.6 6 6.4 14.2zM10.4 5l2.6 2.6', () => { closeActions(); renameRow(li); });
+  actions.replaceChildren(el('li', {}, pencil, ...(table === 'picks' ? [trash] : [])));
   actions.ariaLabel = title;
   li.append(actions);              // inside the list, so that using it does not close the list
   actions.showPopover();
-  const { width, height } = actions.getBoundingClientRect(), page = document.documentElement;
-  actions.style.left = `${Math.max(8, Math.min(x, page.clientWidth - width - 8))}px`;
-  actions.style.top = `${Math.max(8, Math.min(y, page.clientHeight - height - 8))}px`;
+  put();
   if (keyboard) actions.querySelector('button').focus();
 }
 const rowOf = e => { const li = !actions.contains(e.target) && e.target.closest('#menu > li'); return li?.item && !li.querySelector('.rename') ? li : null; };
