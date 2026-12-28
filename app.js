@@ -2,6 +2,7 @@
 //   index.html                 the album you opened last (after signing in)
 //   index.html#new             make an album
 //   index.html#<token>         an album or a pick, for its owner and for anyone with the link
+//   index.html#<token>/<id>    the photos one person sent, for the owner
 //   index.html#invite=<code>   sign up
 const LIMIT = 300;               // photos per invited person, enforced in schema.sql
 const db = SUPABASE_URL && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
@@ -27,15 +28,15 @@ async function rpc(name, args) {
 async function route() {
   const now = ++visit, stale = () => now !== visit;
   if ($('panel').open) $('panel').close();
-  $('menu').hidePopover();
+  $('menu').hidePopover(); $('replies').hidePopover();
   $('home').hidden = true; heading('Photo picker'); here = null;
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
   try {
-    const token = (location.hash.match(/^#([0-9a-f]{32})$/) || [])[1];
+    const [, token, view] = location.hash.match(/^#([0-9a-f]{32})(?:\/([0-9a-f-]{36}))?$/) || [];
     const session = db ? (await db.auth.getSession()).data.session : null;
     if (stale()) return;
-    if (token) return await openAlbum(token, session, stale);
+    if (token) return await openAlbum(token, view, session, stale);
     if (!db) return page(big('Could not load the page'), soft('Check your connection and reload.'));
     if (!session) return signedOut();
     me = ok(await db.rpc('me'));
@@ -112,7 +113,7 @@ function drawAlbums() {
   const starred = stars(), now = location.hash;
   const row = (hash, text, ...more) => {
     const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (now !== hash) go(hash); } });
-    if (now === hash) b.setAttribute('aria-current', 'page');
+    if (now.split('/')[0] === hash) b.setAttribute('aria-current', 'page');
     return el('li', {}, b, ...more);
   };
   const star = a => {
@@ -133,10 +134,11 @@ function drawAlbums() {
   });
   $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).flatMap(a => [row('#' + a.token, a.title, star(a)), ...(a.id === here?.album.id ? branch(null, 1) : [])]), row('#new', 'Create new album'));
 }
+const place = (list, r) => { list.style.left = `${Math.max(8, Math.min(r.left - 12, document.documentElement.clientWidth - 228))}px`; list.style.top = `${r.bottom}px`; };
 $('menu').addEventListener('beforetoggle', guard(async e => {
   if (e.newState !== 'open') return;
-  const r = $('home').getBoundingClientRect(), now = visit;
-  $('menu').style.left = `${r.left - 12}px`; $('menu').style.top = `${r.bottom}px`;
+  const now = visit;
+  place($('menu'), $('home').getBoundingClientRect());
   drawAlbums();
   const a = here, [list, picks] = await Promise.all([myAlbums(), a && picksOf(a.album.id)]);
   if (now === visit) { mine = list; if (a) a.picks = picks; drawAlbums(); }
@@ -170,7 +172,8 @@ function newAlbum(stale) {
 async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch { say(text); } }
 
 /* ---------- One album, or a pick made from it ---------- */
-// The level on screen, for its owner: {table, id, token, title, n, open, photos, album, picks: every pick of the album, above: ids of the picks it came from}
+// The level on screen, for its owner: {table, id, token, title, n, open, photos, album, picks: every pick of the album, above: the picks it came from,
+// replies: [{id, name, ids}], view: the reply on screen, if any}
 let here = null;
 
 async function findOwn(token) {
@@ -181,10 +184,10 @@ async function findOwn(token) {
 }
 const picksOf = async id => ok(await db.from('picks').select('id,parent_id,token,title,photo_ids').eq('album_id', id).order('created_at'));
 
-async function openAlbum(token, session, stale) {
+async function openAlbum(token, view, session, stale) {
   const own = session ? await findOwn(token) : null;
   if (stale()) return;
-  if (own) return openOwn(own, stale);
+  if (own) return openOwn(own, view, stale);
   const a = await rpc('open_album', { p_token: token });
   if (stale()) return;
   if (session) $('home').hidden = false;
@@ -196,7 +199,7 @@ async function openAlbum(token, session, stale) {
     send: (name, ids) => rpc('send_picks', { p_token: token, p_response: replyId(token), p_name: name, p_photos: ids }) });
 }
 
-async function openOwn({ album, pick }, stale) {
+async function openOwn({ album, pick }, view, stale) {
   const all = [];
   for (;;) {                       // the server hands over at most 1000 rows at a time
     const part = ok(await db.from('photos').select('id,name,path,thumb,position').eq('album_id', album.id).order('position').order('id').range(all.length, all.length + 999));
@@ -204,20 +207,30 @@ async function openOwn({ album, pick }, stale) {
     if (part.length < 1000) break;
   }
   const picks = await picksOf(album.id);
-  if (stale()) return;
   const only = pick && new Set(pick.photo_ids), above = [];
   for (let p = pick; p = picks.find(x => x.id === p?.parent_id);) above.unshift(p);
-  const a = here = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all };
+  const a = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all };
+  a.replies = await repliesOf(a);
+  if (stale()) return;
+  here = a;
+  if (view) { a.view = a.replies.find(r => r.id === view); if (!a.view) history.replaceState(null, '', '#' + a.token); }
   try { localStorage.setItem(LAST, a.token); } catch {}
   if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
-  heading(a.title, ...menuOf(a), signOut());
-  trail(pick ? [album, ...above] : [], a.title);
+  heading(a.view?.name || a.title, ...menuOf(a), signOut());
+  trail([...(pick ? [album, ...above] : []), ...(a.view ? [a] : [])], a.view?.name || a.title);
   $('home').hidden = false; $('page').hidden = true;
-  Picker.open({ token: a.token, n: a.n, owner: true, photos: a.photos.map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
-    empty: pick ? 'These photos were deleted.' : undefined,
-    saveGoal: async v => { await change(a, { n: v }); },
+  const key = a.view ? `${a.token}/${a.view.id}` : a.token, ids = a.view && new Set(a.view.ids);
+  Picker.open({ token: key, n: a.view && Picker.goal(key) || a.n, owner: true, photos: (ids ? a.photos.filter(p => ids.has(p.id)) : a.photos).map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
+    empty: pick || a.view ? 'These photos were deleted.' : undefined,
+    saveGoal: async v => { if (a.view) Picker.goal(key, v); else await change(a, { n: v }); },   // in a reply, the number is only the owner's own
     suggest: () => newName(a),
     send: (title, ids) => savePick(a, title, ids) });
+}
+// The photos each person sent for this level, newest first, without photos that are gone.
+async function repliesOf(a) {
+  const all = db.from('responses').select('id,name,photo_ids').eq('album_id', a.album.id), ids = new Set(a.photos.map(p => p.id));
+  const list = ok(await (a.table === 'picks' ? all.eq('pick_id', a.id) : all.is('pick_id', null)).order('updated_at', { ascending: false }));
+  return list.map(r => ({ id: r.id, name: r.name, ids: r.photo_ids.filter(i => ids.has(i)) }));
 }
 const change = async (a, values) => { ok(await db.from(a.table).update(values).eq('id', a.id)); Object.assign(a, values); };
 
@@ -246,13 +259,31 @@ function replyId(token) {
 
 /* ---------- Owner menu ---------- */
 function menuOf(a) {
-  const settings = el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) });
-  if (a.table === 'picks') return [settings];
-  const count = el('button', { textContent: 'Replies', onclick: guard(() => repliesPanel(a)) });
-  a.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
-  db.from('responses').select('id').eq('album_id', a.id).then(r => a.countReplies(ok(r).length)).catch(console.error);
-  return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, settings];
+  const count = el('button', { id: 'repliesButton', popoverTargetElement: $('replies') });
+  a.countReplies = () => count.textContent = a.replies.length ? `Replies (${a.replies.length})` : 'Replies';
+  a.countReplies();
+  if (a.view) return [twice('Delete reply', async () => { ok(await db.from('responses').delete().eq('id', a.view.id)); go('#' + a.token); say('Reply deleted.'); }), count];
+  return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) })];
 }
+
+// The list under the Replies button: who sent photos for this level. A name opens those photos.
+function drawReplies() {
+  const a = here, row = (view, text, k) => {
+    const hash = `#${a.token}/${view}`, b = el('button', { textContent: text, onclick: () => { $('replies').hidePopover(); if (location.hash !== hash) go(hash); } });
+    if (location.hash === hash) b.setAttribute('aria-current', 'page');
+    return el('li', {}, b, el('span', { className: 'num', textContent: k }));
+  };
+  $('replies').replaceChildren(...(a.replies.length ? a.replies.map(r => row(r.id, r.name, r.ids.length)) : [el('li', { className: 'none', textContent: 'No replies yet' })]));
+}
+$('replies').addEventListener('beforetoggle', guard(async e => {
+  if (e.newState !== 'open') return;
+  const a = here;
+  place($('replies'), $('repliesButton').getBoundingClientRect());
+  drawReplies();
+  const list = await repliesOf(a);
+  if (a === here) { a.replies = list; a.countReplies(); drawReplies(); }
+}));
+
 function panel(title, ...kids) {
   $('panelTitle').textContent = title;
   $('panelBody').replaceChildren(...kids);
@@ -264,21 +295,12 @@ $('panel').onclick = e => { if (e.target === $('panel')) $('panel').close(); };
 function sharePanel(a) {
   const url = location.href.split('#')[0] + '#' + a.token;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
-  panel('Share', soft(a.open ? 'Anyone with this link can see the photos and pick.' : 'The link is closed. Only you can open this album.'),
-    el('input', { className: 'field', readOnly: true, value: url, ariaLabel: 'Album link' }),
+  panel('Share', soft(!a.open ? 'The link is closed. Only you can open this.'
+    : a.table === 'picks' ? `Anyone with this link can see these ${many(a.photos.length, 'photo')} and pick. The rest of the album stays private.` : 'Anyone with this link can see the photos and pick.'),
+    el('input', { className: 'field', readOnly: true, value: url, ariaLabel: 'Link' }),
     el('div', { className: 'row' }, el('button', { className: 'solid', textContent: 'Copy link', onclick: () => copy(url, 'Link copied.') }),
-      el('button', { textContent: a.open ? 'Close link' : 'Reopen link', onclick: guard(async () => { ok(await db.from('albums').update({ open: !a.open }).eq('id', a.id)); a.open = !a.open; sharePanel(a); }) })),
+      el('button', { textContent: a.open ? 'Close link' : 'Reopen link', onclick: guard(async () => { await change(a, { open: !a.open }); sharePanel(a); }) })),
     ...(local ? [soft('This address works only on this computer until the app is online.')] : []));
-}
-
-async function repliesPanel(a) {
-  const list = ok(await db.from('responses').select('*').eq('album_id', a.id).order('updated_at', { ascending: false }));
-  a.countReplies(list.length);
-  const byId = new Map(a.photos.map(p => [p.id, p]));
-  panel('Replies', ...(list.length ? [] : [soft('No replies yet.')]), ...list.map(r => el('div', { className: 'reply' },
-    el('div', { className: 'row' }, el('b', { textContent: r.name }), el('span', { className: 'soft', textContent: new Date(r.updated_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) }),
-      twice('Delete', async () => { ok(await db.from('responses').delete().eq('id', r.id)); await repliesPanel(a); })),
-    el('div', { className: 'thumbs' }, ...r.photo_ids.map(i => byId.get(i)).filter(Boolean).map(p => el('img', { loading: 'lazy', src: file(p.thumb), alt: p.name, title: p.name }))))));
 }
 
 function settingsPanel(a) {

@@ -261,5 +261,12 @@ const Picker = (() => {
     $('pick').hidden = false;
     status();
   }
-  return { open, close, selected: () => [...picked] };
+  // How many to pick, kept in this browser for lists that have no number of their own.
+  function goal(token, v) {
+    const at = 'photo-picker:' + token;
+    let old = {}; try { old = JSON.parse(localStorage.getItem(at)) || {}; } catch {}
+    if (v) try { localStorage.setItem(at, JSON.stringify({ ...old, goal: v })); } catch {}
+    return old.goal;
+  }
+  return { open, close, goal, selected: () => [...picked] };
 })();
