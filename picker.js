@@ -52,6 +52,7 @@ const Picker = (() => {
     const im = t.querySelector('img');
     im.onload = () => t.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
     im.src = p.src;
+    if (p.votes) t.append(el('span', { className: 'votes' }, el('b', { textContent: p.votes.length }), el('span', { textContent: p.votes.join(', ') })));
     return t;
   }
   // Marks the photo on the left and adds or removes its copy on the right.
@@ -234,7 +235,7 @@ const Picker = (() => {
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full, votes?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
   function open(album) {
     close();
     ({ owner, send, saveGoal, suggest, empty = 'Add photos under Settings.' } = album);
@@ -252,7 +253,7 @@ const Picker = (() => {
     for (const a of album.photos) {
       const p = { ...a, copy: null };
       p.el = tile(p);
-      p.el.firstChild.setAttribute('aria-label', p.name);
+      p.el.firstChild.setAttribute('aria-label', p.votes ? `${p.name}, ${many(p.votes.length, 'vote')}: ${p.votes.join(', ')}` : p.name);
       p.el.firstChild.setAttribute('aria-pressed', false);
       photos.set(p.id, p);
     }
