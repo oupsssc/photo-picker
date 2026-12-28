@@ -117,29 +117,55 @@ const Picker = (() => {
   document.addEventListener('pointercancel', e => { if (d && e.pointerId === d.pid) drop(false); });
   document.addEventListener('touchmove', e => { if (d?.on) e.preventDefault(); }, { passive: false });
   document.addEventListener('contextmenu', e => { if (d?.touch) e.preventDefault(); });
+  let last = null;                 // the previous click, to tell a double click
   document.addEventListener('click', e => {
+    if (justDragged || $('view').open) return;
+    // The first click has already selected or removed the photo, so a double click undoes that and opens it.
+    if (last && e.detail && e.timeStamp - last.time < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8) {
+      const { id, before } = last;
+      last = null; restore(before);
+      return enlarge(id);
+    }
+    last = null;
     const t = e.target.closest('.tile');
-    if (!t || justDragged) return;
+    if (!t) return;
     if (e.target.closest('.zoom')) return enlarge(t.dataset.id);
+    if (e.detail) last = { id: t.dataset.id, before: picked, time: e.timeStamp, x: e.clientX, y: e.clientY };
     const next = t.parentElement === $('pool') && t.nextElementSibling;
     if (move(t.dataset.id) && !e.detail && next) next.querySelector('.pick')?.focus();   // keyboard: the removed copy had the focus
   });
+  function restore(before) {
+    if (before === picked) return;
+    const all = new Set([...picked, ...before]);
+    picked = before;
+    all.forEach(i => mark(photos.get(i)));
+    for (const i of picked) $('pool').insertBefore(photos.get(i).copy, $('pool').querySelector('.slot'));   // same order as before
+    status(); remember();
+  }
 
   /* ---------- Larger view ---------- */
   let cur;
+  const at = k => { const a = [...photos.keys()]; return photos.get(a[(a.indexOf(cur) + k + a.length) % a.length]); };
   function enlarge(id) {
     cur = id;
-    const p = photos.get(id);
-    $('big').src = p.full; $('big').alt = p.name;
-    $('toggle').textContent = picked.includes(id) ? 'Remove' : 'Select';
-    if (!$('view').open) $('view').showModal();
+    const p = photos.get(id), on = picked.includes(id);
+    if ($('big').getAttribute('src') !== p.full) $('big').src = p.full;
+    $('big').alt = p.name;
+    $('view').classList.toggle('on', on);
+    $('toggle').textContent = on ? 'Remove' : 'Select';
+    if (!$('view').open) { if ($('msg').matches(':popover-open')) $('msg').hidePopover(); $('view').showModal(); $('toggle').focus(); }
+    for (const k of [1, -1]) new Image().src = at(k).full;   // so that the neighbors open at once
   }
-  const step = k => { const a = [...photos.keys()]; enlarge(a[(a.indexOf(cur) + k + a.length) % a.length]); };
+  const step = k => enlarge(at(k).id);
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
-  $('close').onclick = () => $('view').close();
   $('toggle').onclick = () => { if (move(cur)) enlarge(cur); };
-  $('view').onkeydown = e => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); };
+  $('view').onclick = e => { if (!e.target.closest('button,img')) $('view').close(); };
+  $('view').onclose = () => { $('big').removeAttribute('src'); photos.get(cur)?.el.scrollIntoView({ block: 'nearest' }); };
+  document.addEventListener('keydown', e => {
+    if (!$('view').open || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1);
+  });
 
   /* ---------- Clear and send ---------- */
   $('clear').onclick = () => { const old = picked; picked = []; old.forEach(i => mark(photos.get(i))); status(); remember(); };
