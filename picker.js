@@ -37,25 +37,17 @@ const Picker = (() => {
       $('pool').insertBefore(p.copy, $('pool').querySelector('.slot'));
     } else if (!on && p.copy) { p.copy.remove(); p.copy = null; }
   }
-  // Motion: a photo flies to its place when selected and shrinks away when removed.
+  // Motion: a selected photo pops into its place, a removed one shrinks away.
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  function floating(p, box) {
-    const im = el('img', { className: 'fly', src: p.src, alt: '' });
-    Object.assign(im.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-    document.body.append(im);
-    return im;
-  }
-  function flyIn(p) {
-    const a = p.el.getBoundingClientRect(), b = p.copy.getBoundingClientRect(), im = floating(p, a), copy = p.copy;
-    copy.style.opacity = 0;
-    p.flight = im.animate([{ transform: 'none' }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px) scale(${b.width / a.width},${b.height / a.height})` }],
-      { duration: 280, easing: 'cubic-bezier(.3,0,.2,1)' });
-    p.flight.onfinish = p.flight.oncancel = () => { im.remove(); copy.style.opacity = ''; p.flight = null; };
+  function popIn(p) {
+    p.copy.animate([{ transform: 'scale(.8)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 180, easing: 'ease-out' });
     for (const pseudoElement of ['::before', '::after']) p.el.firstChild.animate([{ scale: 0 }, { scale: 1.2, offset: .7 }, { scale: 1 }], { duration: 220, easing: 'ease-out', pseudoElement });
   }
-  function shrinkAway(p, box) {
-    const im = floating(p, box);
-    im.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${box.width * .1}px,${box.height * .1}px) scale(.8)`, opacity: 0 }], { duration: 160, easing: 'ease-in' }).onfinish = () => im.remove();
+  function shrinkAway(p, box) {      // the real copy is already gone, so this is a picture of it
+    const im = el('img', { className: 'gone', src: p.src, alt: '' });
+    Object.assign(im.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    document.body.append(im);
+    im.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.8)', opacity: 0 }], { duration: 160, easing: 'ease-in' }).onfinish = () => im.remove();
   }
 
   function move(id, want = !picked.includes(id), motion = true) {
@@ -64,11 +56,10 @@ const Picker = (() => {
     picked = want ? [...picked, id] : picked.filter(x => x !== id);
     const p = photos.get(id);
     motion &&= !calm.matches && !$('view').open;
-    const box = !want && !p.flight && p.copy.getBoundingClientRect();
-    p.flight?.cancel();
+    const box = !want && p.copy.getBoundingClientRect();
     mark(p); status(); remember();
     p.copy?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (motion && want) flyIn(p);
+    if (motion && want) popIn(p);
     if (motion && box) shrinkAway(p, box);
     return true;
   }
