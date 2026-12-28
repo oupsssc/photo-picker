@@ -43,6 +43,18 @@ const Picker = (() => {
     photos.set(p.id, p); label(p); place(p);
   }
 
+  // Row height (--h) near the size in style.css (--row) at which portrait photos fill a row exactly.
+  // Without this, full rows would stretch and a short last row would look smaller.
+  const fit = new ResizeObserver(list => {
+    for (const { target, contentRect: { width } } of list) {
+      const css = getComputedStyle(target), gap = parseFloat(css.columnGap), row = parseFloat(css.getPropertyValue('--row'));
+      if (!width) continue;
+      const across = Math.max(1, Math.floor((width + gap) / (row * 2 / 3 + gap)));
+      target.style.setProperty('--h', `${((width - gap * (across - 1)) / across - .1) * 1.5}px`);
+    }
+  });
+  fit.observe($('grid')); fit.observe($('pool'));
+
   /* ---------- Click and drag (mouse: at once, touch: long press) ---------- */
   let d = null, justDragged = false;
   const zone = (x, y) => document.elementFromPoint(x, y)?.closest('#from,#to');
