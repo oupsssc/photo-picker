@@ -153,18 +153,22 @@ const Picker = (() => {
     $('big').alt = p.name;
     $('view').classList.toggle('on', on);
     $('toggle').textContent = on ? 'Remove' : 'Select';
-    if (!$('view').open) { if ($('msg').matches(':popover-open')) $('msg').hidePopover(); $('view').showModal(); $('toggle').focus(); }
+    if (!$('view').open) { if ($('msg').matches(':popover-open')) $('msg').hidePopover(); $('view').showModal(); $('view').focus(); }
     for (const k of [1, -1]) new Image().src = at(k).full;   // so that the neighbors open at once
   }
   const step = k => enlarge(at(k).id);
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
   $('toggle').onclick = () => { if (move(cur)) enlarge(cur); };
-  $('view').onclick = e => { if (!e.target.closest('button,img')) $('view').close(); };
+  $('view').onclick = e => {
+    if (!e.target.closest('button,img')) return $('view').close();
+    if (e.detail) $('view').focus();   // keep the focus ring for people who tab to the buttons
+  };
   $('view').onclose = () => { $('big').removeAttribute('src'); photos.get(cur)?.el.scrollIntoView({ block: 'nearest' }); };
   document.addEventListener('keydown', e => {
-    if (!$('view').open || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
-    e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1);
+    if (!$('view').open) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); $('view').focus(); step(e.key === 'ArrowLeft' ? -1 : 1); }
+    if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) $('toggle').click(); }
   });
 
   /* ---------- Clear and send ---------- */
