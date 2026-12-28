@@ -16,12 +16,12 @@ function say(text) {
 // Wraps an event handler so that a failure is shown instead of lost.
 const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { console.error(e); say(e.message || 'Something went wrong.'); } };
 
-// A button that needs a second click, for deleting.
-function twice(text, fn) {
+// A button that needs a second click, for deleting and removing.
+function twice(text, fn, again = 'Click again to delete') {
   const b = el('button', { type: 'button', textContent: text });
   let t = 0;
   b.onclick = guard(async () => {
-    if (!t) { b.textContent = 'Click again to delete'; t = setTimeout(() => { t = 0; b.textContent = text; }, 3000); return; }
+    if (!t) { b.textContent = again; t = setTimeout(() => { t = 0; b.textContent = text; }, 3000); return; }
     clearTimeout(t); t = 0; b.disabled = true;
     try { await fn(); } finally { b.disabled = false; b.textContent = text; }
   });

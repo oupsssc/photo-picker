@@ -1,7 +1,7 @@
 // One address for everything:
 //   index.html                 the album you opened last (after signing in)
 //   index.html#new             make an album
-//   index.html#<token>         an album, for its owner and for anyone with the link
+//   index.html#<token>         an album or a pick, for its owner and for anyone with the link
 //   index.html#invite=<code>   sign up
 const LIMIT = 300;               // photos per invited person, enforced in schema.sql
 const db = SUPABASE_URL && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
@@ -28,7 +28,7 @@ async function route() {
   const now = ++visit, stale = () => now !== visit;
   if ($('panel').open) $('panel').close();
   $('menu').hidePopover();
-  $('home').hidden = true; heading('Photo picker');
+  $('home').hidden = true; heading('Photo picker'); here = null;
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
   try {
@@ -87,32 +87,32 @@ function signInPanel(fresh) {
 }
 
 /* ---------- Your albums ---------- */
-const LAST = 'photo-picker:last';  // the album opened last in this browser
+const LAST = 'photo-picker:last';  // the album or pick opened last in this browser
 const myAlbums = async () => ok(await db.from('albums').select('id,token,title').order('created_at', { ascending: false }));
 
 // Opens the last album, or the newest one, or the form when there is none yet.
 async function start(stale) {
   if (location.hash !== '#new') {
-    const list = await myAlbums();
+    let last; try { last = localStorage.getItem(LAST); } catch {}
+    const [list, pick] = await Promise.all([myAlbums(), last ? db.from('picks').select('token').eq('token', last).maybeSingle().then(ok) : null]);
     if (stale()) return;
     mine = list;
-    let last; try { last = localStorage.getItem(LAST); } catch {}
-    const a = list.find(x => x.token === last) || list[0];
+    const a = pick || list.find(x => x.token === last) || list[0];
     if (a) { history.replaceState(null, '', '#' + a.token); return route(); }
   }
   newAlbum(stale);
 }
 
-// The list under the Albums button. Stars are kept in this browser.
+// The list under the Albums button, with the picks of the open album below its name. Stars are kept in this browser.
 const STARS = 'photo-picker:stars';
 const stars = () => { try { return JSON.parse(localStorage.getItem(STARS)) || []; } catch { return []; } };
 let mine = [];
 
 function drawAlbums() {
-  const starred = stars(), here = location.hash;
+  const starred = stars(), now = location.hash;
   const row = (hash, text, ...more) => {
-    const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (here !== hash) go(hash); } });
-    if (here === hash) b.setAttribute('aria-current', 'page');
+    const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (now !== hash) go(hash); } });
+    if (now === hash) b.setAttribute('aria-current', 'page');
     return el('li', {}, b, ...more);
   };
   const star = a => {
@@ -126,15 +126,20 @@ function drawAlbums() {
     return b;
   };
   const first = a => starred.includes(a.id) ? 0 : 1;
-  $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).map(a => row('#' + a.token, a.title, star(a))), row('#new', 'Create new album'));
+  const branch = (parent, depth) => here.picks.filter(p => p.parent_id === parent).flatMap(p => {
+    const li = row('#' + p.token, p.title, el('span', { className: 'num', textContent: p.photo_ids.length }));
+    li.firstChild.style.paddingLeft = `${12 + 16 * Math.min(depth, 6)}px`;
+    return [li, ...branch(p.id, depth + 1)];
+  });
+  $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).flatMap(a => [row('#' + a.token, a.title, star(a)), ...(a.id === here?.album.id ? branch(null, 1) : [])]), row('#new', 'Create new album'));
 }
 $('menu').addEventListener('beforetoggle', guard(async e => {
   if (e.newState !== 'open') return;
   const r = $('home').getBoundingClientRect(), now = visit;
   $('menu').style.left = `${r.left - 12}px`; $('menu').style.top = `${r.bottom}px`;
   drawAlbums();
-  const list = await myAlbums();
-  if (now === visit) { mine = list; drawAlbums(); }
+  const a = here, [list, picks] = await Promise.all([myAlbums(), a && picksOf(a.album.id)]);
+  if (now === visit) { mine = list; if (a) a.picks = picks; drawAlbums(); }
 }));
 
 function newAlbum(stale) {
@@ -164,35 +169,22 @@ function newAlbum(stale) {
 
 async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch { say(text); } }
 
-/* ---------- One album ---------- */
+/* ---------- One album, or a pick made from it ---------- */
+// The level on screen, for its owner: {table, id, token, title, n, open, photos, album, picks: every pick of the album, above: ids of the picks it came from}
+let here = null;
+
+async function findOwn(token) {
+  const one = table => db.from(table).select('*').eq('token', token).maybeSingle();
+  const [album, pick] = (await Promise.all([one('albums'), one('picks')])).map(ok);
+  if (album) return { album, pick: null };
+  return pick && { album: ok(await db.from('albums').select('*').eq('id', pick.album_id).single()), pick };
+}
+const picksOf = async id => ok(await db.from('picks').select('id,parent_id,token,title,photo_ids').eq('album_id', id).order('created_at'));
+
 async function openAlbum(token, session, stale) {
-  const own = session ? ok(await db.from('albums').select('*').eq('token', token).maybeSingle()) : null;
-  if (own) {
-    const rows = [];
-    for (;;) {                     // the server hands over at most 1000 rows at a time
-      const part = ok(await db.from('photos').select('id,name,path,thumb,position').eq('album_id', own.id).order('position').order('id').range(rows.length, rows.length + 999));
-      rows.push(...part);
-      if (part.length < 1000) break;
-    }
-    const replies = ok(await db.from('responses').select('*').eq('album_id', own.id));
-    if (stale()) return;
-    own.photos = rows;
-    try { localStorage.setItem(LAST, token); } catch {}
-    if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
-    const count = el('button', { textContent: '', onclick: guard(() => repliesPanel(own, count)) });
-    own.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
-    own.countReplies(replies.length);
-    heading(own.title, el('button', { textContent: 'Share', onclick: () => sharePanel(own) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(own) }), signOut());
-    $('home').hidden = false; $('page').hidden = true;
-    // The owner's own picks use the album id, so they can be loaded on any device.
-    return Picker.open({ token, n: own.n, owner: true, saved: replies.find(r => r.id === own.id)?.photo_ids,
-      photos: rows.map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
-      saveGoal: async v => { ok(await db.from('albums').update({ n: v }).eq('id', own.id)); own.n = v; },
-      send: async (name, ids) => {
-        await rpc('send_picks', { p_token: token, p_response: own.id, p_name: name, p_photos: ids });
-        own.countReplies(ok(await db.from('responses').select('id').eq('album_id', own.id)).length);
-      } });
-  }
+  const own = session ? await findOwn(token) : null;
+  if (stale()) return;
+  if (own) return openOwn(own, stale);
   const a = await rpc('open_album', { p_token: token });
   if (stale()) return;
   if (session) $('home').hidden = false;
@@ -203,6 +195,47 @@ async function openAlbum(token, session, stale) {
   Picker.open({ token, n: a.n, owner: false, photos: a.photos.map((p, i) => ({ id: p.id, name: `Photo ${i + 1}`, src: file(p.thumb), full: file(p.path) })),
     send: (name, ids) => rpc('send_picks', { p_token: token, p_response: replyId(token), p_name: name, p_photos: ids }) });
 }
+
+async function openOwn({ album, pick }, stale) {
+  const all = [];
+  for (;;) {                       // the server hands over at most 1000 rows at a time
+    const part = ok(await db.from('photos').select('id,name,path,thumb,position').eq('album_id', album.id).order('position').order('id').range(all.length, all.length + 999));
+    all.push(...part);
+    if (part.length < 1000) break;
+  }
+  const picks = await picksOf(album.id);
+  if (stale()) return;
+  const only = pick && new Set(pick.photo_ids), above = [];
+  for (let p = pick; p = picks.find(x => x.id === p?.parent_id);) above.unshift(p);
+  const a = here = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all };
+  try { localStorage.setItem(LAST, a.token); } catch {}
+  if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
+  heading(a.title, ...menuOf(a), signOut());
+  trail(pick ? [album, ...above] : [], a.title);
+  $('home').hidden = false; $('page').hidden = true;
+  Picker.open({ token: a.token, n: a.n, owner: true, photos: a.photos.map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
+    empty: pick ? 'These photos were deleted.' : undefined,
+    saveGoal: async v => { await change(a, { n: v }); },
+    suggest: () => newName(a),
+    send: (title, ids) => savePick(a, title, ids) });
+}
+const change = async (a, values) => { ok(await db.from(a.table).update(values).eq('id', a.id)); Object.assign(a, values); };
+
+// "Kiki > First cut": the names before the last one are links back.
+function trail(before, title) {
+  $('title').replaceChildren(...before.flatMap(x => [el('a', { href: '#' + x.token, textContent: x.title }), el('i', { textContent: '›' })]), title);
+}
+
+function newName(a) {
+  const used = new Set(a.picks.map(p => p.title));
+  let k = 1;
+  while (used.has(`Pick ${k}`)) k++;
+  return `Pick ${k}`;
+}
+async function savePick(a, title, ids) {
+  ok(await db.from('picks').insert({ album_id: a.album.id, parent_id: a.table === 'picks' ? a.id : null, title, photo_ids: ids, n: Math.min(10, ids.length) }));
+  a.picks = await picksOf(a.album.id);
+}
 // A random id kept in this browser lets the same person change their picks later.
 function replyId(token) {
   const key = 'photo-picker:' + token;
@@ -212,6 +245,14 @@ function replyId(token) {
 }
 
 /* ---------- Owner menu ---------- */
+function menuOf(a) {
+  const settings = el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) });
+  if (a.table === 'picks') return [settings];
+  const count = el('button', { textContent: 'Replies', onclick: guard(() => repliesPanel(a)) });
+  a.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
+  db.from('responses').select('id').eq('album_id', a.id).then(r => a.countReplies(ok(r).length)).catch(console.error);
+  return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, settings];
+}
 function panel(title, ...kids) {
   $('panelTitle').textContent = title;
   $('panelBody').replaceChildren(...kids);
@@ -235,20 +276,43 @@ async function repliesPanel(a) {
   a.countReplies(list.length);
   const byId = new Map(a.photos.map(p => [p.id, p]));
   panel('Replies', ...(list.length ? [] : [soft('No replies yet.')]), ...list.map(r => el('div', { className: 'reply' },
-    el('div', { className: 'row' }, el('b', { textContent: r.id === a.id ? 'You' : r.name }), el('span', { className: 'soft', textContent: new Date(r.updated_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) }),
+    el('div', { className: 'row' }, el('b', { textContent: r.name }), el('span', { className: 'soft', textContent: new Date(r.updated_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }) }),
       twice('Delete', async () => { ok(await db.from('responses').delete().eq('id', r.id)); await repliesPanel(a); })),
     el('div', { className: 'thumbs' }, ...r.photo_ids.map(i => byId.get(i)).filter(Boolean).map(p => el('img', { loading: 'lazy', src: file(p.thumb), alt: p.name, title: p.name }))))));
 }
 
 function settingsPanel(a) {
+  const pick = a.table === 'picks', name = el('input', { id: 'rename', className: 'field', maxLength: 100, value: a.title });
+  name.onkeydown = e => { if (e.key === 'Enter') name.blur(); };
+  name.onchange = guard(async () => {
+    const title = name.value = name.value.trim() || a.title;
+    if (title === a.title) return;
+    await change(a, { title });
+    if (a !== here) return;
+    document.title = title; $('title').lastChild.data = title;
+    if (!pick) mine = await myAlbums();
+    say('Renamed.');
+  });
+  const top = [el('label', { htmlFor: 'rename', textContent: 'Name' }), name];
+  if (pick) {
+    const out = Picker.selected(), left = a.photos.filter(p => !out.includes(p.id));
+    return panel('Settings', ...top,
+      ...(out.length && left.length ? [el('h3', { textContent: 'Remove photos' }), soft('They stay in the album and in other picks.'),
+        twice(`Remove ${many(out.length, 'selected photo')}`, async () => { await change(a, { photo_ids: left.map(p => p.id), n: Math.min(a.n, left.length) }); route(); }, 'Click again to remove')] : []),
+      el('h3', { textContent: 'Delete' }), soft('Deletes this pick and its replies. The photos, and picks made from this one, stay.'),
+      twice('Delete pick', async () => {
+        ok(await db.rpc('delete_pick', { p_id: a.id }));
+        go('#' + (a.above.at(-1) || a.album).token); say('Pick deleted.');
+      }));
+  }
   const more = dropBox(guard(async fs => {
     const now = visit;
     more.choose.disabled = true;
     try { await upload(a.id, fs, (a.photos.at(-1)?.position ?? -1) + 1, k => more.note.textContent = `Uploading ${k} of ${fs.length}`); } finally { more.choose.disabled = false; }
     if (now === visit) route();
   }));
-  panel('Settings', el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
-    soft('Deletes the album, its photos and all replies.'),
+  panel('Settings', ...top, el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
+    soft('Deletes the album, its photos, picks and replies.'),
     twice('Delete album', async () => {
       // Files first: if this fails, the album is still here to try again.
       const paths = a.photos.flatMap(p => [p.path, p.thumb]);

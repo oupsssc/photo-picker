@@ -1,10 +1,10 @@
 // The picking screen: all photos on the left, copies of the selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
-  let picked = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null;
+  let picked = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null;
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
-  const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked, name: $('who').value })); } catch {} };
+  const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked, ...(owner ? {} : { name: $('who').value }) })); } catch {} };
 
   function status() {
     const c = picked.length;
@@ -14,9 +14,19 @@ const Picker = (() => {
     $('rest').textContent = many(photos.size, 'photo');
     $('clear').disabled = !c;
     $('sendBtn').disabled = !n || c !== n;
+    if (c !== n) askName(false);
     $('pool').querySelectorAll('.slot').forEach(e => e.remove());
     for (let i = c; i < Math.min(n, c + 60); i++) $('pool').append(el('div', { className: 'slot' }));
   }
+  // The owner names a pick when saving it: the first press shows the field, the second one saves.
+  function askName(on) {
+    if (!owner) return;
+    $('who').hidden = !on;
+    $('sendBtn').textContent = on ? 'Save' : 'Save picks';
+    if (on) { $('who').value = suggest(); $('who').select(); }
+  }
+  $('who').onkeydown = e => { if (owner && e.key === 'Escape') askName(false); };
+
   // The owner changes how many to pick by typing over the number.
   const showGoal = v => { $('goal').value = v; $('goal').style.width = `${Math.max(1, String(v).length)}ch`; };
   $('goal').onfocus = () => $('goal').select();
@@ -201,18 +211,20 @@ const Picker = (() => {
   $('who').onchange = remember;
   $('send').onsubmit = async e => {
     e.preventDefault();
-    const name = owner ? 'Me' : $('who').value.trim();
-    if (!name) return say('Add your name first.');
     if (picked.length !== n) return;
+    if (owner && $('who').hidden) return askName(true);
+    const name = $('who').value.trim(), album = key;
+    if (!name) return say(owner ? 'Add a name first.' : 'Add your name first.');
     const b = $('sendBtn'), text = b.textContent;
     b.disabled = true; b.textContent = owner ? 'Saving' : 'Sending';
-    try { remember(); await send(name, picked); say(owner ? 'Saved. You can find them under Replies.' : 'Sent. You can change your picks and send again.'); }
+    try { remember(); await send(name, picked); if (album === key) askName(false); say(owner ? `Saved. ${name} is under Albums.` : 'Sent. You can change your picks and send again.'); }
     catch (err) {
-      say({ album_closed: owner ? 'The link is closed. Reopen it under Share to save your picks.' : 'This album is closed now, so your picks were not sent.',
+      say({ album_closed: 'This album is closed now, so your picks were not sent.',
         bad_picks: 'The album has changed. Reload the page and check your picks.',
-        album_full: 'This album cannot take more replies.' }[err.message] || 'Not sent. Check your connection and try again.');
+        album_full: 'This album cannot take more replies.' }[err.message] || `Not ${owner ? 'saved' : 'sent'}. Check your connection and try again.`);
     }
-    b.textContent = text; status();
+    if (album !== key) return;
+    b.textContent = owner && $('who').hidden ? 'Save picks' : text; status();
   };
 
   function close() {
@@ -222,18 +234,20 @@ const Picker = (() => {
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full}], saved?: ids, owner, saveGoal?(n), empty?: text without photos, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
   function open(album) {
     close();
-    ({ owner, send, saveGoal, empty = 'Add photos under Settings.' } = album);
+    ({ owner, send, saveGoal, suggest, empty = 'Add photos under Settings.' } = album);
     $('send').hidden = !album.photos.length;
     $('want').hidden = owner && !!album.photos.length;
     $('goal').hidden = !$('want').hidden;
     n = Math.min(album.n, album.photos.length);
     key = 'photo-picker:' + album.token;
     const old = recall(), ids = new Set(album.photos.map(p => p.id));
-    picked = (old.picked || album.saved || []).filter(i => ids.has(i));
-    $('who').value = old.name || ''; $('who').hidden = owner;
+    picked = (old.picked || []).filter(i => ids.has(i));
+    $('who').value = owner ? '' : old.name || ''; $('who').hidden = owner;
+    $('who').placeholder = $('who').ariaLabel = owner ? 'Name' : 'Your name';
+    $('who').maxLength = owner ? 100 : 60; $('who').autocomplete = owner ? 'off' : 'name';
     $('sendBtn').textContent = owner ? 'Save picks' : 'Send picks';
     for (const a of album.photos) {
       const p = { ...a, copy: null };
@@ -247,5 +261,5 @@ const Picker = (() => {
     $('pick').hidden = false;
     status();
   }
-  return { open, close };
+  return { open, close, selected: () => [...picked] };
 })();
