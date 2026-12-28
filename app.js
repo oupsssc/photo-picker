@@ -93,7 +93,6 @@ addEventListener('drop',e=>{if(hasFiles(e)){e.preventDefault();$('from').classLi
 
 /* ---------- How many ---------- */
 function setN(v){n=Math.min(999,Math.max(1,Math.round(v)||1));$('num').value=n;status();remember()}
-$('minus').onclick=()=>setN(n-1);$('plus').onclick=()=>setN(n+1);
 $('num').oninput=e=>{const v=+e.target.value;if(v>=1&&v<=999){n=Math.round(v);status();remember()}};
 $('num').onchange=e=>setN(+e.target.value||n);
 

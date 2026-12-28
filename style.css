@@ -11,9 +11,8 @@ button:disabled{visibility:hidden}
 header{grid-column:1/-1;display:flex;align-items:center;gap:28px;padding:14px 28px}
 h1,h2{font-size:15px;font-weight:600;margin:0}
 h1{margin-right:auto}
-.n{display:flex;align-items:center;color:var(--soft)}
-.n button{width:36px;font-size:18px}
-.n input{width:40px;height:44px;border:0;background:none;text-align:center;font-size:16px;font-weight:600;color:var(--ink);appearance:textfield;-moz-appearance:textfield}
+.n{display:flex;align-items:center;gap:10px;color:var(--soft)}
+.n input{width:72px;height:40px;border:1px solid var(--slot);border-radius:20px;background:none;text-align:center;font-size:16px;font-weight:600;color:var(--ink);appearance:textfield;-moz-appearance:textfield}
 .n input::-webkit-inner-spin-button{appearance:none}
 .main{font-weight:600}
 main,aside{display:flex;flex-direction:column;padding:8px 28px 0;transition:background .15s}
