@@ -1,7 +1,7 @@
 // The picking screen: all photos on the left, selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, seq, el}
-  let picked = [], n = 0, key = '', send = null, owner = false;
+  let picked = [], n = 0, key = '', send = null, owner = false, empty = '';
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked, name: $('who').value })); } catch {} };
@@ -9,7 +9,7 @@ const Picker = (() => {
   function status() {
     const c = picked.length;
     $('count').textContent = `${c} / ${n}`;
-    $('left').textContent = !n ? 'Add photos under Settings.' : c > n ? `${c - n} too many` : c === n ? 'All picked' : `${n - c} to go`;
+    $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All picked' : `${n - c} to go`;
     $('rest').textContent = many(photos.size - c, 'photo');
     $('clear').disabled = !c;
     $('sendBtn').disabled = !n || c !== n;
@@ -132,10 +132,11 @@ const Picker = (() => {
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full}], saved?: ids, owner, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full}], saved?: ids, owner, empty?: text without photos, send(name, ids)}
   function open(album) {
     close();
-    ({ owner, send } = album);
+    ({ owner, send, empty = 'Add photos under Settings.' } = album);
+    $('send').hidden = !album.photos.length;
     n = Math.min(album.n, album.photos.length);
     key = 'photo-picker:' + album.token;
     const old = recall(), ids = new Set(album.photos.map(p => p.id));

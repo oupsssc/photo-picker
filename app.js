@@ -37,7 +37,7 @@ async function route() {
     if (stale()) return;
     if (token) return await openAlbum(token, session, stale);
     if (!db) return page(big('Could not load the page'), soft('Check your connection and reload.'));
-    if (!session) return signIn();
+    if (!session) return signedOut();
     me = ok(await db.rpc('me'));
     const invite = inviteCode();
     if (!me.member && invite && ok(await db.rpc('join_with', { p_invite: invite }))) me = ok(await db.rpc('me'));
@@ -58,7 +58,18 @@ addEventListener('popstate', () => { if (!location.hash) route(); });
 const inviteCode = () => (location.hash.match(/^#invite=([0-9a-f]{32})$/) || [])[1] || '';
 const signOut = () => el('button', { className: 'soft', textContent: 'Sign out', onclick: guard(async () => { await db.auth.signOut(); go(''); }) });
 
-function signIn(fresh = !!inviteCode()) {
+const signInButton = () => el('button', { textContent: 'Sign in', onclick: () => signInPanel(false) });
+
+// Signed out and no album in the address: the picking screen, still empty.
+function signedOut() {
+  const invite = inviteCode();
+  heading('Photo picker', ...(invite ? [el('button', { textContent: 'Sign up', onclick: () => signInPanel(true) })] : []), signInButton());
+  $('page').hidden = true;
+  Picker.open({ token: '', n: 0, owner: false, photos: [], empty: invite ? 'Sign up to make your own albums.' : 'Sign in to see your albums.' });
+  if (invite) signInPanel(true);
+}
+
+function signInPanel(fresh) {
   const button = el('button', { className: 'solid', textContent: fresh ? 'Create account' : 'Sign in' });
   const form = el('form', {}, field('email', 'Email', { type: 'email', autocomplete: 'username' }), field('password', 'Password', { type: 'password', minLength: fresh ? 8 : 1, autocomplete: fresh ? 'new-password' : 'current-password' }), button);
   form.onsubmit = guard(async e => {
@@ -69,9 +80,9 @@ function signIn(fresh = !!inviteCode()) {
       if (data.session) await route(); else say('Check your email to confirm the account, then sign in.');
     } finally { button.disabled = false; }
   });
-  page(big(fresh ? 'Create your account' : 'Sign in'),
-    ...(fresh ? [soft('Then you can make albums and share them. The person who runs this app can access uploaded photos.')] : []), form,
-    ...(inviteCode() ? [el('button', { className: 'soft', textContent: fresh ? 'I already have an account' : 'Create an account', onclick: () => signIn(!fresh) })] : []));
+  panel(fresh ? 'Sign up' : 'Sign in',
+    ...(fresh ? [soft('Make albums and share them. The person who runs this app can access uploaded photos.')] : []), form);
+  $('email').focus();
 }
 
 /* ---------- Your albums ---------- */
@@ -169,7 +180,7 @@ async function openAlbum(token, session, stale) {
   if (stale()) return;
   if (session) $('home').hidden = false;
   if (!a) return page(big('This link is not active'), soft('Ask the person who sent it.'));
-  heading(a.title, ...(session ? [signOut()] : []));
+  heading(a.title, session ? signOut() : signInButton());
   if (!a.photos.length) return page(soft('There are no photos here yet.'));
   $('page').hidden = true;
   Picker.open({ token, n: a.n, owner: false, photos: a.photos.map((p, i) => ({ id: p.id, name: `Photo ${i + 1}`, src: file(p.thumb), full: file(p.path) })),
