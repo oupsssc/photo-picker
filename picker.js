@@ -1,6 +1,6 @@
-// The picking screen: all photos on the left, selected ones on the right.
+// The picking screen: all photos on the left, copies of the selected ones on the right.
 const Picker = (() => {
-  const photos = new Map();        // id -> {id, name, src, full, seq, el}
+  const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
   let picked = [], n = 0, key = '', send = null, owner = false, empty = '';
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
@@ -10,37 +10,40 @@ const Picker = (() => {
     const c = picked.length;
     $('count').textContent = `${c} / ${n}`;
     $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All picked' : `${n - c} to go`;
-    $('rest').textContent = many(photos.size - c, 'photo');
+    $('rest').textContent = many(photos.size, 'photo');
     $('clear').disabled = !c;
     $('sendBtn').disabled = !n || c !== n;
     $('pool').querySelectorAll('.slot').forEach(e => e.remove());
     for (let i = c; i < Math.min(n, c + 60); i++) $('pool').append(el('div', { className: 'slot' }));
   }
-  function place(p) {
-    if (picked.includes(p.id)) return $('pool').insertBefore(p.el, $('pool').querySelector('.slot'));
-    const grid = $('grid'), last = grid.lastElementChild;
-    let after = null;
-    if (last && photos.get(last.dataset.id).seq > p.seq) for (const e of grid.children) if (photos.get(e.dataset.id).seq > p.seq) { after = e; break; }
-    grid.insertBefore(p.el, after);
+  function tile(p) {
+    const t = el('figure', { className: 'tile' });
+    t.dataset.id = p.id;
+    t.innerHTML = '<button class="pick"><img alt="" draggable="false" loading="lazy"></button><button class="zoom" aria-label="View larger"><svg viewBox="0 0 18 18"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 5 5"/></svg></button>';
+    const im = t.querySelector('img');
+    im.onload = () => t.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
+    im.src = p.src;
+    return t;
   }
-  const label = p => p.el.firstChild.setAttribute('aria-label', `${p.name}, ${picked.includes(p.id) ? 'Remove' : 'Select'}`);
+  // Marks the photo on the left and adds or removes its copy on the right.
+  function mark(p) {
+    const on = picked.includes(p.id);
+    p.el.classList.toggle('on', on);
+    p.el.firstChild.setAttribute('aria-pressed', on);
+    if (on && !p.copy) {
+      p.copy = tile(p);
+      p.copy.firstChild.setAttribute('aria-label', `Remove ${p.name}`);
+      $('pool').insertBefore(p.copy, $('pool').querySelector('.slot'));
+    } else if (!on && p.copy) { p.copy.remove(); p.copy = null; }
+  }
   function move(id, want = !picked.includes(id)) {
     if (want === picked.includes(id)) return true;
     if (want && picked.length >= n) { say(`You already have ${n}. Remove one first.`); return false; }
     picked = want ? [...picked, id] : picked.filter(x => x !== id);
     const p = photos.get(id);
-    place(p); status(); remember(); label(p);
-    if (want) p.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    mark(p); status(); remember();
+    p.copy?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return true;
-  }
-  function show(p) {
-    p.el = el('figure', { className: 'tile' });
-    p.el.dataset.id = p.id;
-    p.el.innerHTML = '<button class="pick"><img alt="" draggable="false" loading="lazy"></button><button class="zoom" aria-label="View larger"><svg viewBox="0 0 18 18"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 5 5"/></svg></button>';
-    const im = p.el.querySelector('img');
-    im.onload = () => p.el.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
-    im.src = p.src;
-    photos.set(p.id, p); label(p); place(p);
   }
 
   // Row height (--h) near the size in style.css (--row) at which portrait photos fill a row exactly.
@@ -100,8 +103,8 @@ const Picker = (() => {
     const t = e.target.closest('.tile');
     if (!t || justDragged) return;
     if (e.target.closest('.zoom')) return enlarge(t.dataset.id);
-    const next = t.nextElementSibling;
-    if (move(t.dataset.id) && !e.detail) next?.querySelector('.pick')?.focus();
+    const next = t.parentElement === $('pool') && t.nextElementSibling;
+    if (move(t.dataset.id) && !e.detail && next) next.querySelector('.pick')?.focus();   // keyboard: the removed copy had the focus
   });
 
   /* ---------- Larger view ---------- */
@@ -113,7 +116,7 @@ const Picker = (() => {
     $('toggle').textContent = picked.includes(id) ? 'Remove' : 'Select';
     if (!$('view').open) $('view').showModal();
   }
-  const step = k => { const a = [...photos.values()].sort((x, y) => x.seq - y.seq).map(p => p.id); enlarge(a[(a.indexOf(cur) + k + a.length) % a.length]); };
+  const step = k => { const a = [...photos.keys()]; enlarge(a[(a.indexOf(cur) + k + a.length) % a.length]); };
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
   $('close').onclick = () => $('view').close();
@@ -121,7 +124,7 @@ const Picker = (() => {
   $('view').onkeydown = e => { if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); };
 
   /* ---------- Clear and send ---------- */
-  $('clear').onclick = () => { const old = picked; picked = []; old.forEach(i => { place(photos.get(i)); label(photos.get(i)); }); status(); remember(); };
+  $('clear').onclick = () => { const old = picked; picked = []; old.forEach(i => mark(photos.get(i))); status(); remember(); };
   $('who').onchange = remember;
   $('send').onsubmit = async e => {
     e.preventDefault();
@@ -157,9 +160,15 @@ const Picker = (() => {
     picked = (old.picked || album.saved || []).filter(i => ids.has(i));
     $('who').value = old.name || ''; $('who').hidden = owner;
     $('sendBtn').textContent = owner ? 'Save picks' : 'Send picks';
-    const rows = new Map(album.photos.map((p, i) => [p.id, { ...p, seq: i }]));
-    for (const i of picked) show(rows.get(i));
-    for (const p of rows.values()) if (!photos.has(p.id)) show(p);
+    for (const a of album.photos) {
+      const p = { ...a, copy: null };
+      p.el = tile(p);
+      p.el.firstChild.setAttribute('aria-label', p.name);
+      p.el.firstChild.setAttribute('aria-pressed', false);
+      photos.set(p.id, p);
+    }
+    $('grid').append(...[...photos.values()].map(p => p.el));
+    for (const i of picked) mark(photos.get(i));
     $('pick').hidden = false;
     status();
   }
