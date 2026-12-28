@@ -9,6 +9,13 @@ button,input{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;min-height:44px;padding:0}
 button:disabled{visibility:hidden}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
+/* Scrollbars: thin, without arrows, and visible only while scrolling or under the pointer. */
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-button{display:none}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:none}
+::-webkit-scrollbar-thumb{border-radius:4px;background:transparent}
+.scrolling::-webkit-scrollbar-thumb,::-webkit-scrollbar-thumb:hover,::-webkit-scrollbar-thumb:active{background:var(--slot)}
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:transparent transparent}.scrolling{scrollbar-color:var(--slot) transparent}}
 header{flex:none;display:flex;align-items:center;gap:20px;padding:14px 28px}
 nav{display:flex;gap:20px;flex:none}
 h1,h2{font-size:15px;font-weight:600;margin:0}
@@ -23,7 +30,7 @@ aside{border-left:1px solid var(--line)}
 .bar button:hover{color:var(--ink)}
 #count{font-size:44px;font-weight:300;letter-spacing:-.02em;line-height:1.1}
 #left{margin:2px 0 16px;color:var(--soft)}
-.grid{flex:1;overflow-y:auto;scrollbar-width:thin;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:12px;--h:200px;padding:4px 4px 28px;margin:0 -4px}
+.grid{flex:1;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:12px;--h:200px;padding:4px 4px 28px;margin:0 -4px}
 /* Whole photos in rows: widths follow each photo (--r = width / height), so a row shares one height.
    The invisible last item keeps a short last row from stretching. */
 .grid::after{content:"";flex:100000 0 0}

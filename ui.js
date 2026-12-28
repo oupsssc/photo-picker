@@ -27,3 +27,13 @@ function twice(text, fn) {
   });
   return b;
 }
+
+// Marks an area while it is being scrolled, so that its scrollbar shows only then.
+const scrollTimers = new WeakMap();
+document.addEventListener('scroll', e => {
+  const area = e.target;
+  if (!area.classList) return;
+  area.classList.add('scrolling');
+  clearTimeout(scrollTimers.get(area));
+  scrollTimers.set(area, setTimeout(() => area.classList.remove('scrolling'), 800));
+}, true);
