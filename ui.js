@@ -37,3 +37,7 @@ document.addEventListener('scroll', e => {
   clearTimeout(scrollTimers.get(area));
   scrollTimers.set(area, setTimeout(() => area.classList.remove('scrolling'), 800));
 }, true);
+
+// A button pressed with the mouse gives up the focus, or the next key press would draw a ring around it.
+// Runs first (capture), so that a closing dialog does not hand the focus back to it either.
+document.addEventListener('click', e => { if (e.detail && e.target.closest('button')) document.activeElement.blur(); }, true);

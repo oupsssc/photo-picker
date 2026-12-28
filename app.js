@@ -118,10 +118,10 @@ function drawAlbums() {
   const star = a => {
     const on = starred.includes(a.id), b = el('button', { className: 'star', textContent: on ? '★' : '☆', ariaLabel: `Star ${a.title}`, ariaPressed: String(on) });
     b.dataset.id = a.id;
-    b.onclick = () => {
+    b.onclick = e => {
       try { localStorage.setItem(STARS, JSON.stringify(on ? starred.filter(i => i !== a.id) : [...starred, a.id])); } catch {}
       drawAlbums();
-      $('menu').querySelector(`[data-id="${a.id}"]`).focus();
+      if (!e.detail) $('menu').querySelector(`[data-id="${a.id}"]`).focus();   // keyboard: the list was drawn again
     };
     return b;
   };
