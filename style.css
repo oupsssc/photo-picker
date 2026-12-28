@@ -23,9 +23,12 @@ aside{border-left:1px solid var(--line)}
 .bar button:hover{color:var(--ink)}
 #count{font-size:44px;font-weight:300;letter-spacing:-.02em;line-height:1.1}
 #left{margin:2px 0 16px;color:var(--soft)}
-.grid{flex:1;overflow-y:auto;scrollbar-width:thin;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px;align-content:start;padding:4px 4px 28px;margin:0 -4px}
-#pool{grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:10px}
-.tile,.slot{position:relative;aspect-ratio:1;margin:0;border-radius:16px}
+.grid{flex:1;overflow-y:auto;scrollbar-width:thin;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:12px;--h:200px;padding:4px 4px 28px;margin:0 -4px}
+/* Whole photos in rows: widths follow each photo (--r = width / height), so a row shares one height.
+   The invisible last item keeps a short last row from stretching. */
+.grid::after{content:"";flex:100000 0 0}
+#pool{--h:125px;gap:10px}
+.tile,.slot{--r:.6667;position:relative;flex:calc(var(--r)*100) 1 calc(var(--r)*var(--h));aspect-ratio:var(--r);max-width:min(100%,var(--r)*var(--h)*1.4);margin:0;border-radius:16px}
 .slot{border:1px solid var(--slot)}
 .tile{touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 .pick{display:block;width:100%;height:100%;border-radius:16px;overflow:hidden;background:var(--line);transition:opacity .15s}
@@ -38,7 +41,7 @@ aside{border-left:1px solid var(--line)}
 @media(hover:none){.zoom{opacity:1}}
 @media(hover:hover){.pick:hover{opacity:.82}}
 .lift{opacity:.25}
-#ghost{position:fixed;left:0;top:0;width:110px;height:110px;border-radius:16px;object-fit:cover;pointer-events:none;z-index:9;box-shadow:0 6px 20px #0003}
+#ghost{position:fixed;left:0;top:0;height:150px;border-radius:16px;pointer-events:none;z-index:9;box-shadow:0 6px 20px #0003}
 #send{display:flex;gap:8px;padding:12px 0 20px}
 .field{flex:1;width:100%;height:44px;border:1px solid var(--slot);border-radius:22px;background:none;padding:0 16px;font-size:16px}
 .solid{flex:none;background:var(--ink);color:var(--bg);font-weight:600;border-radius:22px;padding:0 20px}
@@ -83,15 +86,15 @@ p.soft+form{margin-top:12px}
 .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 24px}
 .reply{border-top:1px solid var(--line);padding:8px 0}
 .reply .row>:first-child{margin-right:auto}
-.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
-.thumbs img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:var(--line)}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px}
+.thumbs img{display:block;height:120px;max-width:100%;aspect-ratio:auto 2/3;object-fit:contain;border-radius:14px;background:var(--line)}
 @media(max-width:640px){
 #pick{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
 header{padding:4px 16px;gap:14px;flex-wrap:wrap}nav{gap:14px}
-section{padding:0 16px}.grid{grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px}
+section{padding:0 16px}.grid{--h:150px;gap:8px}
 aside{border:0;border-top:1px solid var(--line);padding:6px 16px 12px;display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px}
 aside .bar{grid-area:1/2}#count{font-size:26px;grid-area:1/1}#left{display:none}
-#pool{grid-column:1/-1;display:flex;overflow:auto hidden;padding-bottom:6px}#pool>*{flex:0 0 76px;height:76px}
+#pool{grid-column:1/-1;flex-wrap:nowrap;overflow:auto hidden;padding-bottom:6px}#pool>*{flex:none;height:96px}
 #send{grid-column:1/-1;padding:6px 0 0}.ctl{gap:24px}
 #page{padding:0 16px 40px}#panel{padding:8px 16px 32px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

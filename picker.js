@@ -37,7 +37,9 @@ const Picker = (() => {
     p.el = el('figure', { className: 'tile' });
     p.el.dataset.id = p.id;
     p.el.innerHTML = '<button class="pick"><img alt="" draggable="false" loading="lazy"></button><button class="zoom" aria-label="View larger"><svg viewBox="0 0 18 18"><circle cx="7.5" cy="7.5" r="5"/><path d="m11.5 11.5 5 5"/></svg></button>';
-    p.el.querySelector('img').src = p.src;
+    const im = p.el.querySelector('img');
+    im.onload = () => p.el.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
+    im.src = p.src;
     photos.set(p.id, p); label(p); place(p);
   }
 
@@ -50,7 +52,7 @@ const Picker = (() => {
     document.body.append(d.ghost); follow();
   }
   function follow() {
-    d.ghost.style.transform = `translate(${d.x - 55}px,${d.y - 55}px) rotate(3deg)`;
+    d.ghost.style.transform = `translate(${d.x}px,${d.y}px) translate(-50%,-50%) rotate(3deg)`;
     const z = zone(d.x, d.y);
     for (const i of ['from', 'to']) $(i).classList.toggle('over', z === $(i) && z !== d.home);
   }
