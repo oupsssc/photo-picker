@@ -1,5 +1,6 @@
 // One address for everything:
-//   index.html                 your albums (after signing in)
+//   index.html                 the album you opened last (after signing in)
+//   index.html#new             make an album
 //   index.html#<token>         an album, for its owner and for anyone with the link
 //   index.html#invite=<code>   sign up
 const LIMIT = 300;               // photos per invited person, enforced in schema.sql
@@ -14,7 +15,7 @@ const big = t => el('p', { className: 'big', textContent: t });
 const soft = t => el('p', { className: 'soft', textContent: t });
 const field = (id, text, props) => el('label', { htmlFor: id, textContent: text }, el('input', { id, className: 'field', required: true, ...props }));
 const go = hash => { if (location.hash === hash || (!hash && !location.hash)) route(); else if (hash) location.hash = hash; else { history.pushState(null, '', location.pathname); route(); } };
-$('home').onclick = () => go('');
+$('home').onclick = guard(albumsPanel);
 
 async function rpc(name, args) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
@@ -42,7 +43,7 @@ async function route() {
     if (!me.member && invite && ok(await db.rpc('join_with', { p_invite: invite }))) me = ok(await db.rpc('me'));
     if (stale()) return;
     if (invite && me.member) history.replaceState(null, '', location.pathname);
-    if (me.member) return await albums(stale);
+    if (me.member) return await start(stale);
     heading('Photo picker', signOut());
     page(big('You need an invite'), soft(invite ? 'This invite link no longer works. Ask for a new one.' : 'Ask the person who runs this app for an invite link, and open it in this browser.'));
   } catch (e) {
@@ -74,14 +75,38 @@ function signIn(fresh = !!inviteCode()) {
 }
 
 /* ---------- Your albums ---------- */
-async function albums(stale) {
-  const list = ok(await db.from('albums').select('id,token,title,n,open,photos(count),responses(count)').order('created_at', { ascending: false }));
-  if (stale()) return;
-  heading('Photo picker', signOut());
-  const ul = el('ul', { className: 'albums' }, ...list.map(a => el('li', {}, el('button', { onclick: () => go('#' + a.token) }, el('b', { textContent: a.title }),
-    el('span', { textContent: `${Math.min(a.n, a.photos[0].count)} of ${a.photos[0].count}, ${many(a.responses[0].count, 'reply', 'replies')}${a.open ? '' : ', closed'}` })))));
+const LAST = 'photo-picker:last';  // the album opened last in this browser
+const myAlbums = async () => ok(await db.from('albums').select('id,token,title,n,open,photos(count),responses(count)').order('created_at', { ascending: false }));
 
+// Opens the last album, or the newest one, or the form when there is none yet.
+async function start(stale) {
+  if (location.hash !== '#new') {
+    const list = await myAlbums();
+    if (stale()) return;
+    let last; try { last = localStorage.getItem(LAST); } catch {}
+    const a = list.find(x => x.token === last) || list[0];
+    if (a) { history.replaceState(null, '', '#' + a.token); return route(); }
+  }
+  newAlbum(stale);
+}
+
+async function albumsPanel() {
+  const now = visit;
+  me = ok(await db.rpc('me'));
+  const list = me.member ? await myAlbums() : [];
+  if (now !== visit) return;
+  const open = hash => () => { $('panel').close(); if (location.hash !== hash) go(hash); };
+  const row = (a, ...kids) => { const b = el('button', { onclick: open(a) }, ...kids); if (location.hash === a) b.setAttribute('aria-current', 'page'); return el('li', {}, b); };
+  panel('Albums', el('ul', { className: 'albums' }, ...list.map(a => row('#' + a.token, el('b', { textContent: a.title }),
+    el('span', { textContent: `${many(a.photos[0].count, 'photo')}, ${many(a.responses[0].count, 'reply', 'replies')}${a.open ? '' : ', closed'}` }))),
+    ...(me.member ? [row('#new', el('b', { textContent: 'Create new album' }))] : [])),
+    el('div', { className: 'row' }, ...(me.admin ? [el('button', { className: 'soft', textContent: 'Invite people', onclick: invitePanel })] : []), signOut()));
+  $('panel').classList.add('start');
+}
+
+function newAlbum(stale) {
   let chosen = [];
+  heading('New album'); $('home').hidden = false;
   const drop = dropBox(f => {
     const id = x => [x.name, x.size, x.lastModified].join('|'), have = new Set(chosen.map(id));
     chosen = [...chosen, ...f.filter(x => !have.has(id(x)))];
@@ -94,20 +119,22 @@ async function albums(stale) {
     if (!chosen.length) return say('Add some photos first.');
     button.disabled = drop.choose.disabled = true;
     try {
-      const a = ok(await db.from('albums').insert({ title: $('name').value.trim(), n: +$('n').value }).select('id,token').single());
+      const title = $('name').value.trim();
+      const a = ok(await db.from('albums').insert({ title, n: +$('n').value }).select('id,token').single());
       button.textContent = `Uploading 0 of ${chosen.length}`;
       await upload(a.id, chosen, 0, k => button.textContent = `Uploading ${k} of ${chosen.length}`);
-      if (!stale()) go('#' + a.token);
+      if (stale()) say(`${title} is ready. Open it under Albums.`); else go('#' + a.token);
     } finally { button.disabled = drop.choose.disabled = false; button.textContent = 'Create album'; }
   });
-  page(...(list.length ? [el('h2', { textContent: 'Albums' }), ul] : []), el('h2', { textContent: 'New album' }),
-    ...(me.admin ? [] : [soft(`${me.used} of ${LIMIT} photos used`)]), form, ...(me.admin ? inviteBox() : []));
+  page(...(me.admin ? [] : [soft(`${me.used} of ${LIMIT} photos used`)]), form);
 }
-function inviteBox() {
+
+function invitePanel() {
   const url = new URL('#invite=' + me.invite, location.href.split('#')[0]).href;
-  return [el('h2', { textContent: 'Invite people' }), soft(`People you invite can make albums with up to ${LIMIT} photos in total. Your own albums have no limit.`),
-    el('div', { className: 'row' }, el('button', { textContent: 'Copy invite link', onclick: () => copy(url, 'Invite link copied.') }),
-      el('button', { textContent: 'Make a new link', onclick: guard(async () => { ok(await db.rpc('new_invite')); await route(); say('The old invite link no longer works.'); }) }))];
+  panel('Invite people', soft(`People you invite can make albums with up to ${LIMIT} photos in total. Your own albums have no limit.`),
+    el('div', { className: 'row' }, el('button', { className: 'solid', textContent: 'Copy invite link', onclick: () => copy(url, 'Invite link copied.') }),
+      el('button', { textContent: 'Make a new link', onclick: guard(async () => { ok(await db.rpc('new_invite')); me = ok(await db.rpc('me')); invitePanel(); say('The old invite link no longer works.'); }) })));
+  $('panel').classList.add('start');
 }
 async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch { say(text); } }
 
@@ -124,6 +151,7 @@ async function openAlbum(token, session, stale) {
     const replies = ok(await db.from('responses').select('*').eq('album_id', own.id));
     if (stale()) return;
     own.photos = rows;
+    try { localStorage.setItem(LAST, token); } catch {}
     const count = el('button', { textContent: '', onclick: guard(() => repliesPanel(own, count)) });
     own.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
     own.countReplies(replies.length);
@@ -157,6 +185,7 @@ function replyId(token) {
 
 /* ---------- Owner menu ---------- */
 function panel(title, ...kids) {
+  $('panel').classList.remove('start');
   $('panelTitle').textContent = title;
   $('panelBody').replaceChildren(...kids);
   if (!$('panel').open) $('panel').showModal();
