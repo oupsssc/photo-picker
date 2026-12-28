@@ -112,10 +112,16 @@ let mine = [];
 
 function drawAlbums() {
   const starred = stars(), now = location.hash;
-  const row = (hash, text, ...more) => {
+  const row = (hash, text, item, ...more) => {
     const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (now !== hash) go(hash); } });
     if (now.split('/')[0] === hash) b.setAttribute('aria-current', 'page');
-    return el('li', {}, b, ...more);
+    const li = el('li', { item }, b);
+    if (item) li.append(el('button', { className: 'more', textContent: '⋯', ariaLabel: `Options for ${text}`, onclick: e => {
+      const r = e.currentTarget.getBoundingClientRect();
+      openActions(li, r.left, r.bottom - 6, !e.detail);
+    } }));
+    li.append(...more);
+    return li;
   };
   const star = a => {
     const on = starred.includes(a.id), b = el('button', { className: 'star', textContent: on ? '★' : '☆', ariaLabel: `Star ${a.title}`, ariaPressed: String(on) });
@@ -129,21 +135,114 @@ function drawAlbums() {
   };
   const first = a => starred.includes(a.id) ? 0 : 1;
   const branch = (parent, depth) => here.picks.filter(p => p.parent_id === parent).flatMap(p => {
-    const li = row('#' + p.token, p.title, el('span', { className: 'num', textContent: p.photo_ids.length }));
+    const li = row('#' + p.token, p.title, { table: 'picks', id: p.id, title: p.title }, el('span', { className: 'num', textContent: p.photo_ids.length }));
     li.firstChild.style.paddingLeft = `${12 + 16 * Math.min(depth, 6)}px`;
     return [li, ...branch(p.id, depth + 1)];
   });
-  $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).flatMap(a => [row('#' + a.token, a.title, star(a)), ...(a.id === here?.album.id ? branch(null, 1) : [])]), row('#new', 'Create new album'));
+  $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).flatMap(a => [row('#' + a.token, a.title, { table: 'albums', id: a.id, title: a.title }, star(a)), ...(a.id === here?.album.id ? branch(null, 1) : [])]), row('#new', 'Create new album'));
 }
 const place = (list, r) => { list.style.left = `${Math.max(8, Math.min(r.left - 12, document.documentElement.clientWidth - 228))}px`; list.style.top = `${r.bottom}px`; };
 $('menu').addEventListener('beforetoggle', guard(async e => {
-  if (e.newState !== 'open') return;
+  if (e.target !== $('menu') || e.newState !== 'open') return;
   const now = visit;
   place($('menu'), $('home').getBoundingClientRect());
   drawAlbums();
   const a = here, [list, picks] = await Promise.all([myAlbums(), a && picksOf(a.album.id)]);
-  if (now === visit) { mine = list; if (a) a.picks = picks; drawAlbums(); }
+  if (now === visit && !busy()) { mine = list; if (a) a.picks = picks; drawAlbums(); }
 }));
+
+/* ---------- Rename and delete, from the Albums list ---------- */
+// Opened by a right click, by the "..." button, or on a phone by a long press.
+const actions = $('actions'), busy = () => actions.matches(':popover-open') || !!$('menu').querySelector('.rename');
+const closeActions = () => { if (actions.matches(':popover-open')) actions.hidePopover(); };
+
+function openActions(li, x, y, keyboard) {
+  const { table, id, title } = li.item;
+  closeActions();
+  actions.replaceChildren(el('li', {}, el('button', { textContent: 'Rename', onclick: () => { closeActions(); renameRow(li); } })),
+    ...(table === 'picks' ? [el('li', {}, twice('Delete', () => deletePick(id)))] : []));
+  actions.ariaLabel = title;
+  li.append(actions);              // inside the list, so that using it does not close the list
+  actions.showPopover();
+  const { width, height } = actions.getBoundingClientRect(), page = document.documentElement;
+  actions.style.left = `${Math.max(8, Math.min(x, page.clientWidth - width - 8))}px`;
+  actions.style.top = `${Math.max(8, Math.min(y, page.clientHeight - height - 8))}px`;
+  if (keyboard) actions.querySelector('button').focus();
+}
+const rowOf = e => { const li = !actions.contains(e.target) && e.target.closest('#menu > li'); return li?.item && !li.querySelector('.rename') ? li : null; };
+
+let press = null, held = false;    // held: a long press opened the menu, so lifting the finger is not a click
+$('menu').addEventListener('contextmenu', e => {
+  if (e.target.closest('.rename')) return;
+  e.preventDefault();
+  const li = rowOf(e);
+  if (li && !held) openActions(li, e.clientX, e.clientY);
+});
+$('menu').addEventListener('pointerdown', e => {
+  held = false;
+  const li = e.pointerType === 'touch' && rowOf(e);
+  if (li) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; openActions(li, e.clientX, e.clientY); }, 450) };
+});
+const letGo = () => { clearTimeout(press?.t); press = null; };
+$('menu').addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, letGo);
+$('menu').addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener('pointerdown', e => { if (!actions.contains(e.target)) closeActions(); }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && actions.matches(':popover-open')) { e.preventDefault(); closeActions(); } }, true);
+$('menu').addEventListener('beforetoggle', e => { if (e.target === $('menu') && e.newState === 'closed') { letGo(); closeActions(); } });
+
+function renameRow(li) {
+  const { title } = li.item, input = el('input', { className: 'rename', maxLength: 100, value: title, ariaLabel: 'Name' });
+  let done = false;
+  const save = guard(async stay => {
+    const name = input.value.trim();
+    if (done) return;
+    if (!name || name === title) { done = true; return drawAlbums(); }
+    done = true;
+    try { await rename(li.item, name); drawAlbums(); }
+    catch (e) {
+      if (stay && input.isConnected) { done = false; input.select(); } else drawAlbums();
+      throw e;
+    }
+  });
+  input.onkeydown = e => {
+    if (e.key === 'Enter') save(true);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done = true; drawAlbums(); }
+  };
+  input.onblur = () => save(false);
+  input.style.marginLeft = li.firstChild.style.paddingLeft && `calc(${li.firstChild.style.paddingLeft} - 12px)`;
+  li.replaceChildren(input);
+  input.select();
+}
+async function rename({ table, id }, title) {
+  const a = here;
+  if (table === 'picks') {
+    const picks = await picksOf(a.album.id), self = picks.find(p => p.id === id);
+    if (self && taken(under(picks, self.parent_id).filter(p => p.id !== id), title)) throw Error(`There is already a pick named ${title} here.`);
+  }
+  ok(await db.from(table).update({ title }).eq('id', id));
+  for (const x of [...mine, ...(a ? [a, a.album, ...a.above, ...a.picks] : [])]) if (x.id === id) x.title = title;
+  if (a && a === here) showTitle(a);
+}
+async function deletePick(id) {
+  const a = here, picks = await picksOf(a.album.id), self = picks.find(p => p.id === id);
+  if (self) {
+    // Picks made from this one move up, so a name already used there gets a number.
+    const there = under(picks, self.parent_id).filter(p => p.id !== id);
+    for (const p of under(picks, id)) {
+      const title = taken(there, p.title) ? free(there, k => `${p.title.slice(0, 90)} (${k + 1})`) : p.title;
+      if (title !== p.title) ok(await db.from('picks').update({ title }).eq('id', p.id));
+      there.push({ title });
+    }
+    ok(await db.rpc('delete_pick', { p_id: id }));
+  }
+  say('Pick deleted.');
+  if (a !== here) return;
+  if (a.id === id) return go('#' + (a.above.at(-1) || a.album).token);
+  if (a.above.some(p => p.id === id)) return route();
+  a.picks = await picksOf(a.album.id);
+  closeActions(); drawAlbums();
+}
 
 function newAlbum(stale) {
   let chosen = [];
@@ -217,8 +316,8 @@ async function openOwn({ album, pick }, view, stale) {
   if (view) { a.view = view === 'votes' ? votesOf(a) : a.replies.find(r => r.id === view); if (!a.view) history.replaceState(null, '', '#' + a.token); }
   try { localStorage.setItem(LAST, a.token); } catch {}
   if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
-  heading(a.view?.name || a.title, ...menuOf(a), signOut());
-  trail([...(pick ? [album, ...above] : []), ...(a.view ? [a] : [])], a.view?.name || a.title);
+  heading('', ...menuOf(a), signOut());
+  showTitle(a);
   $('home').hidden = false; $('page').hidden = true;
   const key = a.view ? `${a.token}/${a.view.id}` : a.token, byId = a.view && new Map(a.photos.map(p => [p.id, p]));
   Picker.open({ token: key, n: a.view && Picker.goal(key) || a.n, owner: true, photos: (byId ? a.view.ids.map(i => byId.get(i)) : a.photos).map(p => ({ id: p.id, votes: a.view?.votes?.get(p.id), name: p.name, src: file(p.thumb), full: file(p.path) })),
@@ -243,7 +342,9 @@ function votesOf(a) {
 const change = async (a, values) => { ok(await db.from(a.table).update(values).eq('id', a.id)); Object.assign(a, values); };
 
 // "Kiki > First cut": the names before the last one are links back.
-function trail(before, title) {
+function showTitle(a) {
+  const before = [...(a.table === 'picks' ? [a.album, ...a.above] : []), ...(a.view ? [a] : [])], title = a.view?.name || a.title;
+  document.title = title;
   $('title').replaceChildren(...before.flatMap(x => [el('a', { href: '#' + x.token, textContent: x.title }), el('i', { textContent: '›' })]), title);
 }
 
@@ -316,39 +417,12 @@ function sharePanel(a) {
 }
 
 function settingsPanel(a) {
-  const pick = a.table === 'picks', name = el('input', { id: 'rename', className: 'field', maxLength: 100, value: a.title });
-  name.onkeydown = e => { if (e.key === 'Enter') name.blur(); };
-  name.onchange = guard(async () => {
-    const title = name.value = name.value.trim() || a.title;
-    if (title === a.title) return;
-    if (pick) {
-      a.picks = await picksOf(a.album.id);
-      if (taken(under(a.picks, a.parent_id).filter(p => p.id !== a.id), title)) { name.value = a.title; return say(`There is already a pick named ${title} here.`); }
-    }
-    await change(a, { title });
-    if (a !== here) return;
-    document.title = title; $('title').lastChild.data = title;
-    if (!pick) mine = await myAlbums();
-    say('Renamed.');
-  });
-  const top = [el('label', { htmlFor: 'rename', textContent: 'Name' }), name];
-  if (pick) {
+  if (a.table === 'picks') {
     const out = Picker.selected(), left = a.photos.filter(p => !out.includes(p.id));
-    return panel('Settings', ...top,
-      ...(out.length && left.length ? [el('h3', { textContent: 'Remove photos' }), soft('They stay in the album and in other picks.'),
-        twice(`Remove ${many(out.length, 'selected photo')}`, async () => { await change(a, { photo_ids: left.map(p => p.id), n: Math.min(a.n, left.length) }); route(); }, 'Click again to remove')] : []),
-      el('h3', { textContent: 'Delete' }), soft('Deletes this pick and its replies. The photos, and picks made from this one, stay.'),
-      twice('Delete pick', async () => {
-        // Picks made from this one move up, so a name already used there gets a number.
-        const picks = await picksOf(a.album.id), there = under(picks, a.parent_id).filter(p => p.id !== a.id);
-        for (const p of under(picks, a.id)) {
-          const title = taken(there, p.title) ? free(there, k => `${p.title.slice(0, 90)} (${k + 1})`) : p.title;
-          if (title !== p.title) ok(await db.from('picks').update({ title }).eq('id', p.id));
-          there.push({ title });
-        }
-        ok(await db.rpc('delete_pick', { p_id: a.id }));
-        go('#' + (a.above.at(-1) || a.album).token); say('Pick deleted.');
-      }));
+    return panel('Settings', el('h3', { textContent: 'Remove photos' }),
+      ...(out.length && left.length ? [soft('They stay in the album and in other picks.'),
+        twice(`Remove ${many(out.length, 'selected photo')}`, async () => { await change(a, { photo_ids: left.map(p => p.id), n: Math.min(a.n, left.length) }); route(); }, 'Click again to remove')]
+        : [soft(out.length ? 'A pick needs at least one photo, so not all of them can be removed.' : 'Select the photos to remove first.')]));
   }
   const more = dropBox(guard(async fs => {
     const now = visit;
@@ -356,7 +430,7 @@ function settingsPanel(a) {
     try { await upload(a.id, fs, (a.photos.at(-1)?.position ?? -1) + 1, k => more.note.textContent = `Uploading ${k} of ${fs.length}`); } finally { more.choose.disabled = false; }
     if (now === visit) route();
   }));
-  panel('Settings', ...top, el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
+  panel('Settings', el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
     soft('Deletes the album, its photos, picks and replies.'),
     twice('Delete album', async () => {
       // Files first: if this fails, the album is still here to try again.
