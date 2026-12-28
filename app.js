@@ -89,7 +89,7 @@ $('file').onchange=e=>{add([...e.target.files]);e.target.value=''};
 const hasFiles=e=>!token&&[...e.dataTransfer?.types||[]].includes('Files');
 addEventListener('dragover',e=>{if(hasFiles(e)){e.preventDefault();$('from').classList.add('over')}});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)$('from').classList.remove('over')});
-addEventListener('drop',e=>{if(hasFiles(e)){e.preventDefault();$('from').classList.remove('over');add([...e.dataTransfer.files])}});
+addEventListener('drop',e=>{if(hasFiles(e)){e.preventDefault();$('from').classList.remove('over');droppedImages(e.dataTransfer).then(f=>f.length?add(f):say('No photos found there.'),()=>say('Could not read that folder. Try again.'))}});
 
 /* ---------- How many ---------- */
 function setN(v){n=Math.min(999,Math.max(1,Math.round(v)||1));$('num').value=n;status();remember()}

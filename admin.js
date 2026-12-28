@@ -85,7 +85,22 @@ async function upload(albumId,files,start,progress){
   if(full)say(`You can keep up to ${LIMIT} photos, so only the first ${files.length} were added.`);
   else if(failed.length)say(`${many(failed.length,'photo')} could not be added: ${failed.slice(0,3).join(', ')}${failed.length>3?' and more':''}`);
 }
-const picker=()=>el('input',{type:'file',id:'files',accept:'image/*',multiple:true,required:true});
+// A box that takes dropped photos and folders, with a button for photos.
+function dropBox(onFiles){
+  const input=el('input',{type:'file',id:'files',accept:'image/*',multiple:true,hidden:true}),choose=el('button',{type:'button',textContent:'Choose photos'});
+  const note=el('p',{className:'soft',textContent:'or'}),box=el('div',{className:'drop'},el('strong',{textContent:'Drop photos or a folder here'}),note,choose,input);
+  choose.onclick=()=>input.click();
+  input.onchange=()=>{const f=[...input.files];input.value='';if(f.length)onFiles(f)};
+  box.ondragover=()=>box.classList.add('over');
+  box.ondragleave=e=>{if(!box.contains(e.relatedTarget))box.classList.remove('over')};
+  box.ondrop=guard(async e=>{
+    e.preventDefault();box.classList.remove('over');if(choose.disabled)return;
+    const f=await droppedImages(e.dataTransfer);
+    if(f.length)await onFiles(f);else say('No photos found there.');
+  });
+  return {box,note,choose};
+}
+for(const t of ['dragover','drop'])addEventListener(t,e=>e.preventDefault());   // a missed drop must not leave the page
 
 /* ---------- Album list and new album ---------- */
 async function albums(){
@@ -97,16 +112,22 @@ async function albums(){
     const b=el('button',{},el('b',{textContent:a.title}),el('span',{textContent:`${a.n} of ${a.photos[0].count}, ${a.responses[0].count===1?'1 reply':a.responses[0].count+' replies'}${a.open?'':', closed'}`}));
     b.onclick=()=>guard(album)(a.id);ul.append(el('li',{},b));
   }
-  const files=picker(),go=el('button',{className:'solid',textContent:'Create album'});
-  const form=el('form',{},field('name','Title',{maxLength:100}),field('n','How many to pick',{type:'number',min:1,max:999,value:10}),el('label',{htmlFor:'files',textContent:'Photos'},files),go);
+  let chosen=[];
+  const drop=dropBox(f=>{
+    const key=x=>[x.name,x.size,x.lastModified].join('|'),have=new Set(chosen.map(key));
+    chosen=[...chosen,...f.filter(x=>!have.has(key(x)))];drop.note.textContent=`${many(chosen.length,'photo')} ready`;
+  });
+  const go=el('button',{className:'solid',textContent:'Create album'});
+  const form=el('form',{},field('name','Title',{maxLength:100}),field('n','How many to pick',{type:'number',min:1,max:999,value:10}),drop.box,go);
   form.onsubmit=guard(async e=>{
-    e.preventDefault();go.disabled=true;
+    e.preventDefault();if(!chosen.length)return say('Add some photos first.');
+    go.disabled=drop.choose.disabled=true;
     try{
-      const a=ok(await db.from('albums').insert({title:$('name').value.trim(),n:+$('n').value}).select('id').single()),fs=[...files.files];
+      const a=ok(await db.from('albums').insert({title:$('name').value.trim(),n:+$('n').value}).select('id').single()),fs=chosen;
       go.textContent=`Uploading 0 of ${fs.length}`;
       await upload(a.id,fs,0,k=>go.textContent=`Uploading ${k} of ${fs.length}`);
       await album(a.id);
-    }finally{go.disabled=false;go.textContent='Create album'}
+    }finally{go.disabled=drop.choose.disabled=false;go.textContent='Create album'}
   });
   page.replaceChildren(...(list.length?[el('h2',{textContent:'Albums'}),ul]:[]),el('h2',{textContent:'New album'}),
     ...(me.admin?[]:[el('p',{className:'soft',textContent:`${me.used} of ${LIMIT} photos used`})]),form,...(me.admin?inviteBox():[]));
@@ -135,9 +156,11 @@ async function album(id){
   n.onchange=guard(async()=>{const v=Math.min(999,Math.max(1,Math.round(+n.value)||a.n));ok(await db.from('albums').update({n:v}).eq('id',id));say(`Now picking ${v}.`);again()});
   const toggle=el('button',{textContent:a.open?'Close link':'Reopen link'});
   toggle.onclick=guard(async()=>{ok(await db.from('albums').update({open:!a.open}).eq('id',id));again()});
-  const more=picker(),add=el('button',{textContent:'Add photos'});more.hidden=true;
-  add.onclick=()=>more.click();
-  more.onchange=guard(async()=>{const fs=[...more.files];if(!fs.length)return;add.disabled=true;await upload(id,fs,(a.photos.at(-1)?.position??-1)+1,k=>say(`Uploading ${k} of ${fs.length}`));again()});
+  const more=dropBox(guard(async fs=>{
+    more.choose.disabled=true;
+    try{await upload(id,fs,(a.photos.at(-1)?.position??-1)+1,k=>more.note.textContent=`Uploading ${k} of ${fs.length}`)}finally{more.choose.disabled=false}
+    again();
+  }));
   const del=twice('Delete album',async()=>{
     // Files first: if this fails, the album is still here to try again.
     const paths=a.photos.flatMap(p=>[p.path,p.thumb]);
@@ -158,9 +181,9 @@ async function album(id){
     el('p',{className:'soft',textContent:a.open?'Anyone with this link can see the photos and pick.':'The link is closed. Nobody can open it.'}),
     el('div',{className:'link'},link,copy),
     ...(local?[el('p',{className:'soft',textContent:'This address works only on this computer. Share the one from the published site.'})]:[]),
-    el('div',{className:'row'},el('label',{htmlFor:'n2',textContent:'How many to pick'},n),toggle,add,more,del),
+    el('div',{className:'row'},el('label',{htmlFor:'n2',textContent:'How many to pick'},n),toggle,del),
     el('div',{className:'row'},el('h2',{textContent:a.responses.length?a.responses.length===1?'1 reply':`${a.responses.length} replies`:'No replies yet'}),fresh),...replies,
-    el('h2',{textContent:many(a.photos.length,'photo')}),thumbs(a.photos));
+    el('h2',{textContent:many(a.photos.length,'photo')}),more.box,thumbs(a.photos));
   scrollTo(0,0);
 }
 function twice(text,fn){   // a delete needs a second click
