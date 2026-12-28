@@ -32,17 +32,44 @@ const Picker = (() => {
     p.el.firstChild.setAttribute('aria-pressed', on);
     if (on && !p.copy) {
       p.copy = tile(p);
+      p.copy.style.setProperty('--r', p.el.style.getPropertyValue('--r') || 2 / 3);   // right shape at once
       p.copy.firstChild.setAttribute('aria-label', `Remove ${p.name}`);
       $('pool').insertBefore(p.copy, $('pool').querySelector('.slot'));
     } else if (!on && p.copy) { p.copy.remove(); p.copy = null; }
   }
-  function move(id, want = !picked.includes(id)) {
+  // Motion: a photo flies to its place when selected and shrinks away when removed.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function floating(p, box) {
+    const im = el('img', { className: 'fly', src: p.src, alt: '' });
+    Object.assign(im.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+    document.body.append(im);
+    return im;
+  }
+  function flyIn(p) {
+    const a = p.el.getBoundingClientRect(), b = p.copy.getBoundingClientRect(), im = floating(p, a), copy = p.copy;
+    copy.style.opacity = 0;
+    p.flight = im.animate([{ transform: 'none' }, { transform: `translate(${b.left - a.left}px,${b.top - a.top}px) scale(${b.width / a.width},${b.height / a.height})` }],
+      { duration: 280, easing: 'cubic-bezier(.3,0,.2,1)' });
+    p.flight.onfinish = p.flight.oncancel = () => { im.remove(); copy.style.opacity = ''; p.flight = null; };
+    for (const pseudoElement of ['::before', '::after']) p.el.firstChild.animate([{ scale: 0 }, { scale: 1.2, offset: .7 }, { scale: 1 }], { duration: 220, easing: 'ease-out', pseudoElement });
+  }
+  function shrinkAway(p, box) {
+    const im = floating(p, box);
+    im.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${box.width * .1}px,${box.height * .1}px) scale(.8)`, opacity: 0 }], { duration: 160, easing: 'ease-in' }).onfinish = () => im.remove();
+  }
+
+  function move(id, want = !picked.includes(id), motion = true) {
     if (want === picked.includes(id)) return true;
     if (want && picked.length >= n) { say(`You already have ${n}. Remove one first.`); return false; }
     picked = want ? [...picked, id] : picked.filter(x => x !== id);
     const p = photos.get(id);
+    motion &&= !calm.matches && !$('view').open;
+    const box = !want && !p.flight && p.copy.getBoundingClientRect();
+    p.flight?.cancel();
     mark(p); status(); remember();
     p.copy?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (motion && want) flyIn(p);
+    if (motion && box) shrinkAway(p, box);
     return true;
   }
 
@@ -78,7 +105,7 @@ const Picker = (() => {
       const z = zone(d.x, d.y);
       d.ghost.remove(); d.el.classList.remove('lift');
       $('from').classList.remove('over'); $('to').classList.remove('over');
-      if (ok && z && z !== d.home) move(d.id, z === $('to'));
+      if (ok && z && z !== d.home) move(d.id, z === $('to'), false);
       justDragged = true; setTimeout(() => justDragged = false, 50);
     }
     d = null;
