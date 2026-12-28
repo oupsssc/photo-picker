@@ -29,7 +29,8 @@ aside{border-left:1px solid var(--line)}
 .bar button{color:var(--soft)}
 .bar button:hover{color:var(--ink)}
 #count{font-size:44px;font-weight:300;letter-spacing:-.02em;line-height:1.1}
-#goal{box-sizing:content-box;padding:0;border:0;border-bottom:1px solid var(--slot);border-radius:0;outline:0;background:none;font:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums}
+#goal{box-sizing:content-box;padding:0;border:0;border-bottom:1px solid transparent;border-radius:0;outline:0;background:none;font:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums}
+@media(hover:none){#goal{border-color:var(--slot)}}
 #goal:hover,#goal:focus{border-color:var(--ink)}
 #left{margin:2px 0 16px;color:var(--soft)}
 .grid{flex:1;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:12px;scrollbar-gutter:stable;--row:200px;padding:4px 4px 28px;margin:0 -4px}
