@@ -247,14 +247,17 @@ function trail(before, title) {
   $('title').replaceChildren(...before.flatMap(x => [el('a', { href: '#' + x.token, textContent: x.title }), el('i', { textContent: '›' })]), title);
 }
 
-function newName(a) {
-  const used = new Set(a.picks.map(p => p.title));
-  let k = 1;
-  while (used.has(`Pick ${k}`)) k++;
-  return `Pick ${k}`;
-}
+// Names are unique among picks with the same parent, whatever the case. The same name may be used elsewhere.
+const taken = (list, title) => list.some(p => p.title.toLowerCase() === title.toLowerCase());
+const under = (picks, parent) => picks.filter(p => p.parent_id === parent);
+const free = (list, make) => { let k = 1; while (taken(list, make(k))) k++; return make(k); };
+const parentFor = a => a.table === 'picks' ? a.id : null;       // the parent of a pick saved from this level
+const newName = a => free(under(a.picks, parentFor(a)), k => `Pick ${k}`);
+
 async function savePick(a, title, ids) {
-  ok(await db.from('picks').insert({ album_id: a.album.id, parent_id: a.table === 'picks' ? a.id : null, title, photo_ids: ids, n: Math.min(10, ids.length) }));
+  a.picks = await picksOf(a.album.id);       // fresh, in case another tab saved one
+  if (taken(under(a.picks, parentFor(a)), title)) throw Error('name_taken');
+  ok(await db.from('picks').insert({ album_id: a.album.id, parent_id: parentFor(a), title, photo_ids: ids, n: Math.min(10, ids.length) }));
   a.picks = await picksOf(a.album.id);
 }
 // A random id kept in this browser lets the same person change their picks later.
@@ -318,6 +321,10 @@ function settingsPanel(a) {
   name.onchange = guard(async () => {
     const title = name.value = name.value.trim() || a.title;
     if (title === a.title) return;
+    if (pick) {
+      a.picks = await picksOf(a.album.id);
+      if (taken(under(a.picks, a.parent_id).filter(p => p.id !== a.id), title)) { name.value = a.title; return say(`There is already a pick named ${title} here.`); }
+    }
     await change(a, { title });
     if (a !== here) return;
     document.title = title; $('title').lastChild.data = title;
@@ -332,6 +339,13 @@ function settingsPanel(a) {
         twice(`Remove ${many(out.length, 'selected photo')}`, async () => { await change(a, { photo_ids: left.map(p => p.id), n: Math.min(a.n, left.length) }); route(); }, 'Click again to remove')] : []),
       el('h3', { textContent: 'Delete' }), soft('Deletes this pick and its replies. The photos, and picks made from this one, stay.'),
       twice('Delete pick', async () => {
+        // Picks made from this one move up, so a name already used there gets a number.
+        const picks = await picksOf(a.album.id), there = under(picks, a.parent_id).filter(p => p.id !== a.id);
+        for (const p of under(picks, a.id)) {
+          const title = taken(there, p.title) ? free(there, k => `${p.title.slice(0, 90)} (${k + 1})`) : p.title;
+          if (title !== p.title) ok(await db.from('picks').update({ title }).eq('id', p.id));
+          there.push({ title });
+        }
         ok(await db.rpc('delete_pick', { p_id: a.id }));
         go('#' + (a.above.at(-1) || a.album).token); say('Pick deleted.');
       }));

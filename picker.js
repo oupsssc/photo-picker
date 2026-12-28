@@ -220,7 +220,9 @@ const Picker = (() => {
     b.disabled = true; b.textContent = owner ? 'Saving' : 'Sending';
     try { remember(); await send(name, picked); if (album === key) askName(false); say(owner ? `Saved. ${name} is under Albums.` : 'Sent. You can change your picks and send again.'); }
     catch (err) {
-      say({ album_closed: 'This album is closed now, so your picks were not sent.',
+      if (err.message === 'name_taken') $('who').select();
+      say({ name_taken: `There is already a pick named ${name} here. Choose another name.`,
+        album_closed: 'This album is closed now, so your picks were not sent.',
         bad_picks: 'The album has changed. Reload the page and check your picks.',
         album_full: 'This album cannot take more replies.' }[err.message] || `Not ${owner ? 'saved' : 'sent'}. Check your connection and try again.`);
     }
