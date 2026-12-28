@@ -100,13 +100,13 @@ async function albumsPanel() {
   panel('Albums', el('ul', { className: 'albums' }, ...list.map(a => row('#' + a.token, el('b', { textContent: a.title }),
     el('span', { textContent: `${many(a.photos[0].count, 'photo')}, ${many(a.responses[0].count, 'reply', 'replies')}${a.open ? '' : ', closed'}` }))),
     ...(me.member ? [row('#new', el('b', { textContent: 'Create new album' }))] : [])),
-    el('div', { className: 'row' }, ...(me.admin ? [el('button', { className: 'soft', textContent: 'Invite people', onclick: invitePanel })] : []), signOut()));
+    ...(me.admin ? [el('button', { className: 'soft', textContent: 'Invite people', onclick: invitePanel })] : []));
   $('panel').classList.add('start');
 }
 
 function newAlbum(stale) {
   let chosen = [];
-  heading('New album'); $('home').hidden = false;
+  heading('New album', signOut()); $('home').hidden = false;
   const drop = dropBox(f => {
     const id = x => [x.name, x.size, x.lastModified].join('|'), have = new Set(chosen.map(id));
     chosen = [...chosen, ...f.filter(x => !have.has(id(x)))];
@@ -155,7 +155,7 @@ async function openAlbum(token, session, stale) {
     const count = el('button', { textContent: '', onclick: guard(() => repliesPanel(own, count)) });
     own.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
     own.countReplies(replies.length);
-    heading(own.title, el('button', { textContent: 'Share', onclick: () => sharePanel(own) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(own) }));
+    heading(own.title, el('button', { textContent: 'Share', onclick: () => sharePanel(own) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(own) }), signOut());
     $('home').hidden = false; $('page').hidden = true;
     // The owner's own picks use the album id, so they can be loaded on any device.
     return Picker.open({ token, n: own.n, owner: true, saved: replies.find(r => r.id === own.id)?.photo_ids,
@@ -169,7 +169,7 @@ async function openAlbum(token, session, stale) {
   if (stale()) return;
   if (session) $('home').hidden = false;
   if (!a) return page(big('This link is not active'), soft('Ask the person who sent it.'));
-  heading(a.title);
+  heading(a.title, ...(session ? [signOut()] : []));
   if (!a.photos.length) return page(soft('There are no photos here yet.'));
   $('page').hidden = true;
   Picker.open({ token, n: a.n, owner: false, photos: a.photos.map((p, i) => ({ id: p.id, name: `Photo ${i + 1}`, src: file(p.thumb), full: file(p.path) })),
