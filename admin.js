@@ -87,8 +87,8 @@ async function upload(albumId,files,start,progress){
 }
 // A box that takes dropped photos and folders, with a button for photos.
 function dropBox(onFiles){
-  const input=el('input',{type:'file',id:'files',accept:'image/*',multiple:true,hidden:true}),choose=el('button',{type:'button',textContent:'Choose photos'});
-  const note=el('p',{className:'soft',textContent:'or'}),box=el('div',{className:'drop'},el('strong',{textContent:'Drop photos or a folder here'}),note,choose,input);
+  const input=el('input',{type:'file',id:'files',accept:'image/*',multiple:true,hidden:true}),choose=el('button',{type:'button',className:'solid',textContent:'Upload photos'});
+  const note=el('p',{className:'soft'}),box=el('div',{className:'drop'},el('strong',{textContent:'Drop files here'}),note,choose,input);
   choose.onclick=()=>input.click();
   input.onchange=()=>{const f=[...input.files];input.value='';if(f.length)onFiles(f)};
   box.ondragover=()=>box.classList.add('over');

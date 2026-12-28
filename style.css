@@ -74,9 +74,12 @@ aside .bar{grid-area:1/2}#count{font-size:26px;grid-area:1/1}#left{display:none}
 .admin label{display:grid;gap:4px;color:var(--soft)}
 .admin .field{color:var(--ink)}
 .admin form .solid{justify-self:start}
-.drop{display:grid;justify-items:center;gap:2px;padding:22px;margin-bottom:16px;border:1px dashed var(--slot);border-radius:16px;text-align:center}
+.drop{display:grid;justify-items:center;gap:12px;padding:28px 22px;margin-bottom:16px;border:1px dashed var(--slot);border-radius:16px;text-align:center}
 .admin form .drop{margin:4px 0}
-.drop button{font-weight:600}
+.drop strong{font-size:20px;font-weight:300;line-height:1.2}
+.drop p:empty{display:none}
+.admin form .drop .solid{justify-self:center}
+.drop .solid{background:none;color:var(--ink);border:1px solid var(--ink)}
 .big{font-size:28px;font-weight:300;letter-spacing:-.01em;line-height:1.2;margin:24px 0 4px;overflow-wrap:anywhere}
 .soft{color:var(--soft);margin:0}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 24px}
