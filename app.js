@@ -15,7 +15,6 @@ const big = t => el('p', { className: 'big', textContent: t });
 const soft = t => el('p', { className: 'soft', textContent: t });
 const field = (id, text, props) => el('label', { htmlFor: id, textContent: text }, el('input', { id, className: 'field', required: true, ...props }));
 const go = hash => { if (location.hash === hash || (!hash && !location.hash)) route(); else if (hash) location.hash = hash; else { history.pushState(null, '', location.pathname); route(); } };
-$('home').onclick = guard(albumsPanel);
 
 async function rpc(name, args) {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, { method: 'POST', headers: { apikey: SUPABASE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
@@ -28,6 +27,7 @@ async function rpc(name, args) {
 async function route() {
   const now = ++visit, stale = () => now !== visit;
   if ($('panel').open) $('panel').close();
+  $('menu').hidePopover();
   $('home').hidden = true; heading('Photo picker');
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
@@ -63,6 +63,7 @@ const signInButton = () => el('button', { textContent: 'Sign in', onclick: () =>
 // Signed out and no album in the address: the picking screen, still empty.
 function signedOut() {
   const invite = inviteCode();
+  mine = [];
   heading('Photo picker', ...(invite ? [el('button', { textContent: 'Sign up', onclick: () => signInPanel(true) })] : []), signInButton());
   $('page').hidden = true;
   Picker.open({ token: '', n: 0, owner: false, photos: [], empty: invite ? 'Sign up to make your own albums.' : 'Sign in to see your albums.' });
@@ -87,13 +88,14 @@ function signInPanel(fresh) {
 
 /* ---------- Your albums ---------- */
 const LAST = 'photo-picker:last';  // the album opened last in this browser
-const myAlbums = async () => ok(await db.from('albums').select('id,token,title,n,open,photos(count),responses(count)').order('created_at', { ascending: false }));
+const myAlbums = async () => ok(await db.from('albums').select('id,token,title').order('created_at', { ascending: false }));
 
 // Opens the last album, or the newest one, or the form when there is none yet.
 async function start(stale) {
   if (location.hash !== '#new') {
     const list = await myAlbums();
     if (stale()) return;
+    mine = list;
     let last; try { last = localStorage.getItem(LAST); } catch {}
     const a = list.find(x => x.token === last) || list[0];
     if (a) { history.replaceState(null, '', '#' + a.token); return route(); }
@@ -101,19 +103,39 @@ async function start(stale) {
   newAlbum(stale);
 }
 
-async function albumsPanel() {
-  const now = visit;
-  me = ok(await db.rpc('me'));
-  const list = me.member ? await myAlbums() : [];
-  if (now !== visit) return;
-  const open = hash => () => { $('panel').close(); if (location.hash !== hash) go(hash); };
-  const row = (a, ...kids) => { const b = el('button', { onclick: open(a) }, ...kids); if (location.hash === a) b.setAttribute('aria-current', 'page'); return el('li', {}, b); };
-  panel('Albums', el('ul', { className: 'albums' }, ...list.map(a => row('#' + a.token, el('b', { textContent: a.title }),
-    el('span', { textContent: `${many(a.photos[0].count, 'photo')}, ${many(a.responses[0].count, 'reply', 'replies')}${a.open ? '' : ', closed'}` }))),
-    ...(me.member ? [row('#new', el('b', { textContent: 'Create new album' }))] : [])),
-    ...(me.admin ? [el('button', { className: 'soft', textContent: 'Invite people', onclick: invitePanel })] : []));
-  $('panel').classList.add('start');
+// The list under the Albums button. Stars are kept in this browser.
+const STARS = 'photo-picker:stars';
+const stars = () => { try { return JSON.parse(localStorage.getItem(STARS)) || []; } catch { return []; } };
+let mine = [];
+
+function drawAlbums() {
+  const starred = stars(), here = location.hash;
+  const row = (hash, text, ...more) => {
+    const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (here !== hash) go(hash); } });
+    if (here === hash) b.setAttribute('aria-current', 'page');
+    return el('li', {}, b, ...more);
+  };
+  const star = a => {
+    const on = starred.includes(a.id), b = el('button', { className: 'star', textContent: on ? '★' : '☆', ariaLabel: `Star ${a.title}`, ariaPressed: String(on) });
+    b.dataset.id = a.id;
+    b.onclick = () => {
+      try { localStorage.setItem(STARS, JSON.stringify(on ? starred.filter(i => i !== a.id) : [...starred, a.id])); } catch {}
+      drawAlbums();
+      $('menu').querySelector(`[data-id="${a.id}"]`).focus();
+    };
+    return b;
+  };
+  const first = a => starred.includes(a.id) ? 0 : 1;
+  $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).map(a => row('#' + a.token, a.title, star(a))), row('#new', 'Create new album'));
 }
+$('menu').addEventListener('beforetoggle', guard(async e => {
+  if (e.newState !== 'open') return;
+  const r = $('home').getBoundingClientRect(), now = visit;
+  $('menu').style.left = `${r.left - 12}px`; $('menu').style.top = `${r.bottom}px`;
+  drawAlbums();
+  const list = await myAlbums();
+  if (now === visit) { mine = list; drawAlbums(); }
+}));
 
 function newAlbum(stale) {
   let chosen = [];
@@ -140,13 +162,6 @@ function newAlbum(stale) {
   page(...(me.admin ? [] : [soft(`${me.used} of ${LIMIT} photos used`)]), form);
 }
 
-function invitePanel() {
-  const url = new URL('#invite=' + me.invite, location.href.split('#')[0]).href;
-  panel('Invite people', soft(`People you invite can make albums with up to ${LIMIT} photos in total. Your own albums have no limit.`),
-    el('div', { className: 'row' }, el('button', { className: 'solid', textContent: 'Copy invite link', onclick: () => copy(url, 'Invite link copied.') }),
-      el('button', { textContent: 'Make a new link', onclick: guard(async () => { ok(await db.rpc('new_invite')); me = ok(await db.rpc('me')); invitePanel(); say('The old invite link no longer works.'); }) })));
-  $('panel').classList.add('start');
-}
 async function copy(text, done) { try { await navigator.clipboard.writeText(text); say(done); } catch { say(text); } }
 
 /* ---------- One album ---------- */
@@ -163,6 +178,7 @@ async function openAlbum(token, session, stale) {
     if (stale()) return;
     own.photos = rows;
     try { localStorage.setItem(LAST, token); } catch {}
+    if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
     const count = el('button', { textContent: '', onclick: guard(() => repliesPanel(own, count)) });
     own.countReplies = k => count.textContent = k ? `Replies (${k})` : 'Replies';
     own.countReplies(replies.length);
@@ -196,7 +212,6 @@ function replyId(token) {
 
 /* ---------- Owner menu ---------- */
 function panel(title, ...kids) {
-  $('panel').classList.remove('start');
   $('panelTitle').textContent = title;
   $('panelBody').replaceChildren(...kids);
   if (!$('panel').open) $('panel').showModal();

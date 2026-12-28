@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header><button id="home" class="soft" hidden>Albums</button><h1 id="title">Photo picker</h1><nav id="nav"></nav></header>
+<header><button id="home" class="soft" popovertarget="menu" hidden>Albums</button><h1 id="title">Photo picker</h1><nav id="nav"></nav></header>
 
 <main id="page"></main>
 
@@ -26,6 +26,8 @@
 <form id="send"><input id="who" class="field" aria-label="Your name" placeholder="Your name" maxlength="60" autocomplete="name"><button id="sendBtn" class="solid">Send picks</button></form>
 </aside>
 </div>
+
+<ul id="menu" popover aria-label="Albums"></ul>
 
 <dialog id="panel"><div class="bar"><h2 id="panelTitle"></h2><button id="panelClose">Close</button></div><div id="panelBody"></div></dialog>
 <dialog id="view" aria-label="View larger"><img id="big" alt=""><div class="ctl"><button id="prev">Previous</button><button id="toggle" class="main"></button><button id="next">Next</button><button id="close">Close</button></div></dialog>
