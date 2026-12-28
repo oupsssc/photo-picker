@@ -141,15 +141,15 @@ const Picker = (() => {
     if (justDragged || $('view').open) return;
     // The first click has already selected or removed the photo, so a double click undoes that and opens it.
     if (last && e.detail && e.timeStamp - last.time < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8) {
-      const { id, before } = last;
+      const { id, before, side } = last;
       last = null; restore(before);
-      return enlarge(id);
+      return view(id, side);
     }
     last = null;
     const t = e.target.closest('.tile');
     if (!t) return;
-    if (e.target.closest('.zoom')) return enlarge(t.dataset.id);
-    if (e.detail) last = { id: t.dataset.id, before: picked, time: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (e.target.closest('.zoom')) return view(t.dataset.id, t.parentElement);
+    if (e.detail) last = { id: t.dataset.id, before: picked, side: t.parentElement, time: e.timeStamp, x: e.clientX, y: e.clientY };
     const next = t.parentElement === $('pool') && t.nextElementSibling;
     if (move(t.dataset.id) && !e.detail && next) next.querySelector('.pick')?.focus();   // keyboard: the removed copy had the focus
   });
@@ -163,8 +163,14 @@ const Picker = (() => {
   }
 
   /* ---------- Larger view ---------- */
-  let cur;
-  const at = k => { const a = [...photos.keys()]; return photos.get(a[(a.indexOf(cur) + k + a.length) % a.length]); };
+  let cur, tour = [], side;      // the photo shown, the ids to step through, and the panel it was opened from
+  const at = k => photos.get(tour[(tour.indexOf(cur) + k + tour.length) % tour.length]);
+  // Opened from Selected, it stays within the photos selected at that moment, so a removed one can be selected again.
+  function view(id, panel) {
+    side = panel;
+    tour = side === $('pool') ? [...picked] : [...photos.keys()];
+    enlarge(id);
+  }
   function enlarge(id) {
     cur = id;
     const p = photos.get(id), on = picked.includes(id);
@@ -183,7 +189,7 @@ const Picker = (() => {
     if (!e.target.closest('button,img')) return $('view').close();
     if (e.detail) $('view').focus();   // keep the focus ring for people who tab to the buttons
   };
-  $('view').onclose = () => { $('big').removeAttribute('src'); photos.get(cur)?.el.scrollIntoView({ block: 'nearest' }); };
+  $('view').onclose = () => { $('big').removeAttribute('src'); const p = photos.get(cur); (side === $('pool') ? p?.copy : p?.el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   document.addEventListener('keydown', e => {
     if (!$('view').open) return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); $('view').focus(); step(e.key === 'ArrowLeft' ? -1 : 1); }
