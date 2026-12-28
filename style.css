@@ -95,6 +95,8 @@ p.soft+form{margin-top:12px}
 .reply .row>:first-child{margin-right:auto}
 .thumbs{display:flex;flex-wrap:wrap;gap:8px}
 .thumbs img{display:block;height:120px;max-width:100%;aspect-ratio:auto 2/3;object-fit:contain;border-radius:14px;background:var(--line)}
+/* 16px on both sides of the line between the panels; the scrollbars sit inside the gaps. */
+@media(min-width:641px){#from{padding-right:8px}#to{padding-left:16px}#pool{margin-right:-12px}}
 @media(max-width:640px){
 #pick{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
 header{padding:4px 16px;gap:14px;flex-wrap:wrap}nav{gap:14px}
