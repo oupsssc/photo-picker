@@ -6,7 +6,7 @@
 --   Admin (the first user created in this project): makes albums, sees the invite code.
 --   Members (signed up with the invite code): make albums, up to 300 photos each.
 --   Admin and members alike see and change only their own albums.
---   Anyone with an album link: see that album's photos and send picks. Nothing else.
+--   Anyone with an album link: see that album's photos and vote. Nothing else.
 --   Anyone with a pick link: the same, for the photos of that pick only.
 --   Everyone else: nothing. Albums cannot be listed or searched.
 
@@ -57,6 +57,7 @@ create table if not exists public.picks (
 create index if not exists picks_album on public.picks (album_id);
 create index if not exists picks_parent on public.picks (parent_id);
 
+-- Votes: the photos one person chose, one row for each person and link.
 create table if not exists public.responses (
   id uuid primary key,
   album_id uuid not null references public.albums on delete cascade,
@@ -65,7 +66,7 @@ create table if not exists public.responses (
   updated_at timestamptz not null default now()
 );
 create index if not exists responses_album on public.responses (album_id);
--- Replies to a pick link belong to that pick; without one they belong to the album.
+-- A vote sent through a pick link belongs to that pick; without a pick it belongs to the album.
 alter table public.responses add column if not exists pick_id uuid references public.picks on delete cascade;
 create index if not exists responses_pick on public.responses (pick_id);
 
@@ -128,7 +129,7 @@ begin
   update public.settings set invite = replace(gen_random_uuid()::text, '-', '') where one;
 end $$;
 
--- Deletes a pick and its replies. Picks made from it move up one level.
+-- Deletes a pick and its votes. Picks made from it move up one level.
 create or replace function public.delete_pick(p_id uuid) returns void
 language plpgsql security invoker set search_path = '' as $$
 begin
@@ -179,8 +180,8 @@ language sql stable security definer set search_path = '' as $$
   from link l
 $$;
 
--- ... and send one set of photos. p_response is a random id kept by the sender's browser,
--- so the same person can change their picks and nobody else can.
+-- ... and send one vote. p_response is a random id kept by the sender's browser,
+-- so the same person can change their vote and nobody else can.
 create or replace function public.send_picks(p_token text, p_response uuid, p_name text, p_photos uuid[])
 returns void language plpgsql security definer set search_path = '' as $$
 declare a public.albums; k public.picks; allowed uuid[]; want int;

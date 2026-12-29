@@ -1,16 +1,16 @@
-// The picking screen: all photos on the left, copies of the selected ones on the right.
+// The screen for selecting photos: all of them on the left, copies of the selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
-  let picked = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null;
+  let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null;
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
-  const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked, ...(owner ? {} : { name: $('who').value }) })); } catch {} };
+  const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked: selected, ...(owner ? {} : { name: $('who').value }) })); } catch {} };
 
   function status() {
-    const c = picked.length;
+    const c = selected.length;
     $('got').textContent = c; $('want').textContent = n;
     if (document.activeElement !== $('goal')) showGoal(n);
-    $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All picked' : `${n - c} to go`;
+    $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All selected' : `${n - c} to go`;
     $('rest').textContent = many(photos.size, 'photo');
     $('clear').disabled = !c;
     $('sendBtn').disabled = !n || c !== n;
@@ -22,12 +22,12 @@ const Picker = (() => {
   function askName(on) {
     if (!owner) return;
     $('who').hidden = !on;
-    $('sendBtn').textContent = on ? 'Save' : 'Save picks';
+    $('sendBtn').textContent = on ? 'Save' : 'Save pick';
     if (on) { $('who').value = suggest(); $('who').select(); }
   }
   $('who').onkeydown = e => { if (owner && e.key === 'Escape') askName(false); };
 
-  // The owner changes how many to pick by typing over the number.
+  // The owner changes how many to select by typing over the number.
   const showGoal = v => { $('goal').value = v; $('goal').style.width = `${Math.max(1, String(v).length)}ch`; };
   $('goal').onfocus = () => $('goal').select();
   $('goal').oninput = () => showGoal($('goal').value.replace(/\D/g, ''));
@@ -52,12 +52,12 @@ const Picker = (() => {
     const im = t.querySelector('img');
     im.onload = () => t.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
     im.src = p.src;
-    if (p.votes) t.append(el('span', { className: 'votes' }, el('b', { textContent: p.votes.length }), el('span', { textContent: p.votes.join(', ') })));
+    if (p.voters) t.append(el('span', { className: 'tally' }, el('b', { textContent: p.voters.length }), el('span', { textContent: p.voters.join(', ') })));
     return t;
   }
   // Marks the photo on the left and adds or removes its copy on the right.
   function mark(p) {
-    const on = picked.includes(p.id);
+    const on = selected.includes(p.id);
     p.el.classList.toggle('on', on);
     p.el.firstChild.setAttribute('aria-pressed', on);
     if (on && !p.copy) {
@@ -80,10 +80,10 @@ const Picker = (() => {
     im.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.8)', opacity: 0 }], { duration: 160, easing: 'ease-in' }).onfinish = () => im.remove();
   }
 
-  function move(id, want = !picked.includes(id), motion = true) {
-    if (want === picked.includes(id)) return true;
-    if (want && picked.length >= n) { say(`You already have ${n}. Remove one first.`); return false; }
-    picked = want ? [...picked, id] : picked.filter(x => x !== id);
+  function move(id, want = !selected.includes(id), motion = true) {
+    if (want === selected.includes(id)) return true;
+    if (want && selected.length >= n) { say(`You already have ${n}. Remove one first.`); return false; }
+    selected = want ? [...selected, id] : selected.filter(x => x !== id);
     const p = photos.get(id);
     motion &&= !calm.matches && !$('view').open;
     const box = !want && p.copy.getBoundingClientRect();
@@ -160,16 +160,16 @@ const Picker = (() => {
     const t = e.target.closest('.tile');
     if (!t) return;
     if (e.target.closest('.zoom')) return view(t.dataset.id, t.parentElement);
-    if (e.detail) last = { id: t.dataset.id, before: picked, side: t.parentElement, time: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (e.detail) last = { id: t.dataset.id, before: selected, side: t.parentElement, time: e.timeStamp, x: e.clientX, y: e.clientY };
     const next = t.parentElement === $('pool') && t.nextElementSibling;
     if (move(t.dataset.id) && !e.detail && next) next.querySelector('.pick')?.focus();   // keyboard: the removed copy had the focus
   });
   function restore(before) {
-    if (before === picked) return;
-    const all = new Set([...picked, ...before]);
-    picked = before;
+    if (before === selected) return;
+    const all = new Set([...selected, ...before]);
+    selected = before;
     all.forEach(i => mark(photos.get(i)));
-    for (const i of picked) $('pool').insertBefore(photos.get(i).copy, $('pool').querySelector('.slot'));   // same order as before
+    for (const i of selected) $('pool').insertBefore(photos.get(i).copy, $('pool').querySelector('.slot'));   // same order as before
     status(); remember();
   }
 
@@ -179,12 +179,12 @@ const Picker = (() => {
   // Opened from Selected, it stays within the photos selected at that moment, so a removed one can be selected again.
   function view(id, panel) {
     side = panel;
-    tour = side === $('pool') ? [...picked] : [...photos.keys()];
+    tour = side === $('pool') ? [...selected] : [...photos.keys()];
     enlarge(id);
   }
   function enlarge(id) {
     cur = id;
-    const p = photos.get(id), on = picked.includes(id);
+    const p = photos.get(id), on = selected.includes(id);
     if ($('big').getAttribute('src') !== p.full) $('big').src = p.full;
     $('big').alt = p.name;
     $('view').classList.toggle('on', on);
@@ -207,37 +207,37 @@ const Picker = (() => {
     if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) $('toggle').click(); }
   });
 
-  /* ---------- Clear and send ---------- */
-  $('clear').onclick = () => { const old = picked; picked = []; old.forEach(i => mark(photos.get(i))); status(); remember(); };
+  /* ---------- Clear, save, vote ---------- */
+  $('clear').onclick = () => { const old = selected; selected = []; old.forEach(i => mark(photos.get(i))); status(); remember(); };
   $('who').onchange = remember;
   $('send').onsubmit = async e => {
     e.preventDefault();
-    if (picked.length !== n) return;
+    if (selected.length !== n) return;
     if (owner && $('who').hidden) return askName(true);
     const name = $('who').value.trim(), album = key;
     if (!name) return say(owner ? 'Add a name first.' : 'Add your name first.');
     const b = $('sendBtn'), text = b.textContent;
     b.disabled = true; b.textContent = owner ? 'Saving' : 'Sending';
-    try { remember(); await send(name, picked); if (album === key) askName(false); say(owner ? `Saved. ${name} is under Albums.` : 'Sent. You can change your picks and send again.'); }
+    try { remember(); await send(name, selected); if (album === key) askName(false); say(owner ? `Saved. ${name} is under Albums.` : 'Voted. You can change your selection and vote again.'); }
     catch (err) {
       if (err.message === 'name_taken') $('who').select();
       say({ name_taken: `There is already a pick named ${name} here. Choose another name.`,
-        album_closed: 'This album is closed now, so your picks were not sent.',
-        bad_picks: 'The album has changed. Reload the page and check your picks.',
-        album_full: 'This album cannot take more replies.' }[err.message] || `Not ${owner ? 'saved' : 'sent'}. Check your connection and try again.`);
+        album_closed: 'This link is closed now, so your vote was not sent.',
+        bad_picks: 'The album has changed. Reload the page and check your selection.',
+        album_full: 'No more votes can be added here.' }[err.message] || `${owner ? 'Not saved' : 'Your vote was not sent'}. Check your connection and try again.`);
     }
     if (album !== key) return;
-    b.textContent = owner && $('who').hidden ? 'Save picks' : text; status();
+    b.textContent = owner && $('who').hidden ? 'Save pick' : text; status();
   };
 
   function close() {
     drop(false);
     if ($('view').open) $('view').close();
-    photos.clear(); picked = [];
+    photos.clear(); selected = [];
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full, votes?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full, voters?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
   function open(album) {
     close();
     ({ owner, send, saveGoal, suggest, empty = 'Add photos under Settings.' } = album);
@@ -247,29 +247,29 @@ const Picker = (() => {
     n = Math.min(album.n, album.photos.length);
     key = 'photo-picker:' + album.token;
     const old = recall(), ids = new Set(album.photos.map(p => p.id));
-    picked = (old.picked || []).filter(i => ids.has(i));
+    selected = (old.picked || []).filter(i => ids.has(i));
     $('who').value = owner ? '' : old.name || ''; $('who').hidden = owner;
     $('who').placeholder = $('who').ariaLabel = owner ? 'Name' : 'Your name';
     $('who').maxLength = owner ? 100 : 60; $('who').autocomplete = owner ? 'off' : 'name';
-    $('sendBtn').textContent = owner ? 'Save picks' : 'Send picks';
+    $('sendBtn').textContent = owner ? 'Save pick' : 'Vote';
     for (const a of album.photos) {
       const p = { ...a, copy: null };
       p.el = tile(p);
-      p.el.firstChild.setAttribute('aria-label', p.votes ? `${p.name}, ${many(p.votes.length, 'vote')}: ${p.votes.join(', ')}` : p.name);
+      p.el.firstChild.setAttribute('aria-label', p.voters ? `${p.name}, ${many(p.voters.length, 'vote')}: ${p.voters.join(', ')}` : p.name);
       p.el.firstChild.setAttribute('aria-pressed', false);
       photos.set(p.id, p);
     }
     $('grid').append(...[...photos.values()].map(p => p.el));
-    for (const i of picked) mark(photos.get(i));
+    for (const i of selected) mark(photos.get(i));
     $('pick').hidden = false;
     status();
   }
-  // How many to pick, kept in this browser for lists that have no number of their own.
+  // How many to select, kept in this browser for lists that have no number of their own.
   function goal(token, v) {
     const at = 'photo-picker:' + token;
     let old = {}; try { old = JSON.parse(localStorage.getItem(at)) || {}; } catch {}
     if (v) try { localStorage.setItem(at, JSON.stringify({ ...old, goal: v })); } catch {}
     return old.goal;
   }
-  return { open, close, goal, selected: () => [...picked] };
+  return { open, close, goal, selected: () => [...selected] };
 })();

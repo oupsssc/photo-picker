@@ -2,8 +2,8 @@
 //   index.html                 the album you opened last (after signing in)
 //   index.html#new             make an album
 //   index.html#<token>         an album or a pick, for its owner and for anyone with the link
-//   index.html#<token>/<id>    the photos one person sent, for the owner
-//   index.html#<token>/votes   the photos anyone picked, most votes first, for the owner
+//   index.html#<token>/<id>    the vote of one person, for the owner
+//   index.html#<token>/votes   all votes together, most voted photos first, for the owner
 //   index.html#invite=<code>   sign up
 const LIMIT = 300;               // photos per invited person, enforced in schema.sql
 const db = SUPABASE_URL && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
@@ -29,7 +29,7 @@ async function rpc(name, args) {
 async function route() {
   const now = ++visit, stale = () => now !== visit;
   if ($('panel').open) $('panel').close();
-  $('menu').hidePopover(); $('replies').hidePopover();
+  $('menu').hidePopover(); $('votes').hidePopover();
   $('home').hidden = true; heading('Photo picker'); here = null;
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
@@ -62,7 +62,7 @@ const signOut = () => el('button', { className: 'soft', textContent: 'Sign out',
 
 const signInButton = () => el('button', { textContent: 'Sign in', onclick: () => signInPanel(false) });
 
-// Signed out and no album in the address: the picking screen, still empty.
+// Signed out and no album in the address: the same screen, still empty.
 function signedOut() {
   const invite = inviteCode();
   mine = [];
@@ -265,7 +265,7 @@ function newAlbum(stale) {
     drop.note.textContent = `${many(chosen.length, 'photo')} ready`;
   });
   const button = el('button', { className: 'solid', textContent: 'Create album' });
-  const form = el('form', {}, field('name', 'Title', { maxLength: 100 }), field('n', 'How many to pick', { type: 'number', min: 1, max: 999, value: 10 }), drop.box, button);
+  const form = el('form', {}, field('name', 'Title', { maxLength: 100 }), field('n', 'How many to select', { type: 'number', min: 1, max: 999, value: 10 }), drop.box, button);
   form.onsubmit = guard(async e => {
     e.preventDefault();
     if (!chosen.length) return say('Add some photos first.');
@@ -285,7 +285,7 @@ async function copy(text, done) { try { await navigator.clipboard.writeText(text
 
 /* ---------- One album, or a pick made from it ---------- */
 // The level on screen, for its owner: {table, id, token, title, n, open, photos, album, picks: every pick of the album, above: the picks it came from,
-// replies: [{id, name, ids}], view: the reply or the votes on screen, if any}
+// votes: [{id, name, ids}], view: the vote on screen, or all of them together, if any}
 let here = null;
 
 async function findOwn(token) {
@@ -308,7 +308,7 @@ async function openAlbum(token, view, session, stale) {
   if (!a.photos.length) return page(soft('There are no photos here yet.'));
   $('page').hidden = true;
   Picker.open({ token, n: a.n, owner: false, photos: a.photos.map((p, i) => ({ id: p.id, name: `Photo ${i + 1}`, src: file(p.thumb), full: file(p.path) })),
-    send: (name, ids) => rpc('send_picks', { p_token: token, p_response: replyId(token), p_name: name, p_photos: ids }) });
+    send: (name, ids) => rpc('send_picks', { p_token: token, p_response: voteId(token), p_name: name, p_photos: ids }) });
 }
 
 async function openOwn({ album, pick }, view, stale) {
@@ -322,34 +322,34 @@ async function openOwn({ album, pick }, view, stale) {
   const only = pick && new Set(pick.photo_ids), above = [];
   for (let p = pick; p = picks.find(x => x.id === p?.parent_id);) above.unshift(p);
   const a = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all };
-  a.replies = await repliesOf(a);
+  a.votes = await votesOf(a);
   if (stale()) return;
   here = a;
-  if (view) { a.view = view === 'votes' ? votesOf(a) : a.replies.find(r => r.id === view); if (!a.view) history.replaceState(null, '', '#' + a.token); }
+  if (view) { a.view = view === 'votes' ? allVotes(a) : a.votes.find(r => r.id === view); if (!a.view) history.replaceState(null, '', '#' + a.token); }
   try { localStorage.setItem(LAST, a.token); } catch {}
   if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
   heading('', ...menuOf(a), signOut());
   showTitle(a);
   $('home').hidden = false; $('page').hidden = true;
   const key = a.view ? `${a.token}/${a.view.id}` : a.token, byId = a.view && new Map(a.photos.map(p => [p.id, p]));
-  Picker.open({ token: key, n: a.view && Picker.goal(key) || a.n, owner: true, photos: (byId ? a.view.ids.map(i => byId.get(i)) : a.photos).map(p => ({ id: p.id, votes: a.view?.votes?.get(p.id), name: p.name, src: file(p.thumb), full: file(p.path) })),
-    empty: a.view?.votes ? 'No votes yet.' : pick || a.view ? 'These photos were deleted.' : undefined,
-    saveGoal: async v => { if (a.view) Picker.goal(key, v); else await change(a, { n: v }); },   // in a reply, the number is only the owner's own
+  Picker.open({ token: key, n: a.view && Picker.goal(key) || a.n, owner: true, photos: (byId ? a.view.ids.map(i => byId.get(i)) : a.photos).map(p => ({ id: p.id, voters: a.view?.voters?.get(p.id), name: p.name, src: file(p.thumb), full: file(p.path) })),
+    empty: a.view?.voters ? 'No votes yet.' : pick || a.view ? 'These photos were deleted.' : undefined,
+    saveGoal: async v => { if (a.view) Picker.goal(key, v); else await change(a, { n: v }); },   // while looking at votes, the number is only the owner's own
     suggest: () => newName(a),
     send: (title, ids) => savePick(a, title, ids) });
 }
-// The photos each person sent for this level, newest first, without photos that are gone.
-async function repliesOf(a) {
+// The votes for this level, newest first (table "responses"), without photos that are gone.
+async function votesOf(a) {
   const all = db.from('responses').select('id,name,photo_ids').eq('album_id', a.album.id);
   const list = ok(await (a.table === 'picks' ? all.eq('pick_id', a.id) : all.is('pick_id', null)).order('updated_at', { ascending: false }));
   return list.map(r => { const sent = new Set(r.photo_ids); return { id: r.id, name: r.name, ids: a.photos.map(p => p.id).filter(i => sent.has(i)) }; });
 }
-// Every photo at least one person picked, most votes first, then in album order. Counted from the replies, never stored.
-function votesOf(a) {
-  const votes = new Map();         // photo id -> names
-  for (const r of a.replies) for (const i of r.ids) votes.set(i, [r.name, ...(votes.get(i) || [])]);
-  const ids = a.photos.map(p => p.id).filter(i => votes.has(i)).sort((x, y) => votes.get(y).length - votes.get(x).length);
-  return { id: 'votes', name: 'Votes', ids, votes };
+// Every photo in at least one vote, most votes first, then in album order. Counted each time, never stored.
+function allVotes(a) {
+  const voters = new Map();        // photo id -> names
+  for (const v of a.votes) for (const i of v.ids) voters.set(i, [v.name, ...(voters.get(i) || [])]);
+  const ids = a.photos.map(p => p.id).filter(i => voters.has(i)).sort((x, y) => voters.get(y).length - voters.get(x).length);
+  return { id: 'votes', name: 'All votes', ids, voters };
 }
 const change = async (a, values) => { ok(await db.from(a.table).update(values).eq('id', a.id)); Object.assign(a, values); };
 
@@ -373,8 +373,8 @@ async function savePick(a, title, ids) {
   ok(await db.from('picks').insert({ album_id: a.album.id, parent_id: parentFor(a), title, photo_ids: ids, n: Math.min(10, ids.length) }));
   a.picks = await picksOf(a.album.id);
 }
-// A random id kept in this browser lets the same person change their picks later.
-function replyId(token) {
+// A random id kept in this browser lets the same guest change their vote later.
+function voteId(token) {
   const key = 'photo-picker:' + token;
   let old = {}; try { old = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
   if (!old.response) { old.response = crypto.randomUUID(); try { localStorage.setItem(key, JSON.stringify(old)); } catch {} }
@@ -383,30 +383,30 @@ function replyId(token) {
 
 /* ---------- Owner menu ---------- */
 function menuOf(a) {
-  const count = el('button', { id: 'repliesButton', popoverTargetElement: $('replies') });
-  a.countReplies = () => count.textContent = a.replies.length ? `Replies (${a.replies.length})` : 'Replies';
-  a.countReplies();
-  if (a.view?.votes) return [count];
-  if (a.view) return [twice('Delete reply', async () => { ok(await db.from('responses').delete().eq('id', a.view.id)); go('#' + a.token); say('Reply deleted.'); }), count];
+  const count = el('button', { id: 'votesButton', popoverTargetElement: $('votes') });
+  a.countVotes = () => count.textContent = a.votes.length ? `Votes (${a.votes.length})` : 'Votes';
+  a.countVotes();
+  if (a.view?.voters) return [count];
+  if (a.view) return [twice('Delete vote', async () => { ok(await db.from('responses').delete().eq('id', a.view.id)); go('#' + a.token); say('Vote deleted.'); }), count];
   return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) })];
 }
 
-// The list under the Replies button: the votes, then who sent photos for this level. A line opens its photos.
-function drawReplies() {
+// The list under the Votes button: all votes together, then each person. A line opens its photos.
+function drawVotes() {
   const a = here, row = (view, text, k) => {
-    const hash = `#${a.token}/${view}`, b = el('button', { textContent: text, onclick: () => { $('replies').hidePopover(); if (location.hash !== hash) go(hash); } });
+    const hash = `#${a.token}/${view}`, b = el('button', { textContent: text, onclick: () => { $('votes').hidePopover(); if (location.hash !== hash) go(hash); } });
     if (location.hash === hash) b.setAttribute('aria-current', 'page');
     return el('li', {}, b, el('span', { className: 'num', textContent: k }));
   };
-  $('replies').replaceChildren(...(a.replies.length ? [row('votes', 'Votes', votesOf(a).ids.length), ...a.replies.map(r => row(r.id, r.name, r.ids.length))] : [el('li', { className: 'none', textContent: 'No replies yet' })]));
+  $('votes').replaceChildren(...(a.votes.length ? [row('votes', 'All votes', allVotes(a).ids.length), ...a.votes.map(r => row(r.id, r.name, r.ids.length))] : [el('li', { className: 'none', textContent: 'No votes yet' })]));
 }
-$('replies').addEventListener('beforetoggle', guard(async e => {
+$('votes').addEventListener('beforetoggle', guard(async e => {
   if (e.newState !== 'open') return;
   const a = here;
-  place($('replies'), $('repliesButton').getBoundingClientRect());
-  drawReplies();
-  const list = await repliesOf(a);
-  if (a === here) { a.replies = list; a.countReplies(); drawReplies(); }
+  place($('votes'), $('votesButton').getBoundingClientRect());
+  drawVotes();
+  const list = await votesOf(a);
+  if (a === here) { a.votes = list; a.countVotes(); drawVotes(); }
 }));
 
 function panel(title, ...kids) {
@@ -421,7 +421,7 @@ function sharePanel(a) {
   const url = location.href.split('#')[0] + '#' + a.token;
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname);
   panel('Share', soft(!a.open ? 'The link is closed. Only you can open this.'
-    : a.table === 'picks' ? `Anyone with this link can see these ${many(a.photos.length, 'photo')} and pick. The rest of the album stays private.` : 'Anyone with this link can see the photos and pick.'),
+    : a.table === 'picks' ? `Anyone with this link can see these ${many(a.photos.length, 'photo')} and vote. The rest of the album stays private.` : 'Anyone with this link can see the photos and vote.'),
     el('input', { className: 'field', readOnly: true, value: url, ariaLabel: 'Link' }),
     el('div', { className: 'row' }, el('button', { className: 'solid', textContent: 'Copy link', onclick: () => copy(url, 'Link copied.') }),
       el('button', { textContent: a.open ? 'Close link' : 'Reopen link', onclick: guard(async () => { await change(a, { open: !a.open }); sharePanel(a); }) })),
@@ -443,7 +443,7 @@ function settingsPanel(a) {
     if (now === visit) route();
   }));
   panel('Settings', el('h3', { textContent: 'Add photos' }), more.box, el('h3', { textContent: 'Delete' }),
-    soft('Deletes the album, its photos, picks and replies.'),
+    soft('Deletes the album, its photos, picks and votes.'),
     twice('Delete album', async () => {
       // Files first: if this fails, the album is still here to try again.
       const paths = a.photos.flatMap(p => [p.path, p.thumb]);
