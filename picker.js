@@ -216,6 +216,9 @@ const Picker = (() => {
     if (!$('view').open) { if ($('msg').matches(':popover-open')) $('msg').hidePopover(); $('view').showModal(); $('view').focus(); }
     for (const k of [1, -1]) new Image().src = at(k).full;   // so that the neighbors open at once
   }
+  // The names start at the top of the photo and take up to its height.
+  const beside = new ResizeObserver(() => Object.assign($('names').style, { marginTop: `${$('big').offsetTop - $('shot').offsetTop}px`, maxHeight: `${$('big').offsetHeight}px` }));
+  beside.observe($('big')); beside.observe($('shot'));
   const step = k => enlarge(at(k).id);
   $('prev').onclick = () => step(-1);
   $('next').onclick = () => step(1);
