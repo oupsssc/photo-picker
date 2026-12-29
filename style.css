@@ -66,12 +66,13 @@ aside{border-left:1px solid var(--line)}
 .line{padding:0 20px;border:1px solid var(--slot);border-radius:22px;font-weight:600}
 .line:hover{border-color:var(--ink)}
 .line:disabled{visibility:visible;color:var(--soft);border-color:var(--line);cursor:default}
-.heart,#heartBtn svg{fill:var(--heart);stroke:var(--heart);stroke-width:1.75;stroke-linejoin:round}
+#heartBtn svg{fill:var(--heart);stroke:var(--heart);stroke-width:1.75;stroke-linejoin:round}
 #heartBtn{flex:none;width:44px;display:grid;place-items:center;border-radius:50%}
 #heartBtn svg{width:24px;height:24px}
 #heartBtn[aria-pressed=false] svg{fill:none;stroke:currentColor}
 #heartBtn[aria-pressed=true]{background:light-dark(#ffe4ea,#4a1524)}
-.heart{position:fixed;z-index:7;width:44px;height:44px;margin:-22px 0 0 -22px;pointer-events:none;filter:drop-shadow(0 1px 3px #0006)}
+.heart{position:fixed;z-index:7;overflow:visible;pointer-events:none;filter:drop-shadow(0 2px 4px #0006)}
+.shine{fill:none;stroke:#fff;stroke-opacity:.8;stroke-width:1.5;stroke-linecap:round}
 .hearting .pick,.hearting #big{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24'%3E%3Cpath d='M12 20.5C5.5 15.8 3 12.7 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 3.7-2.5 6.8-9 11.5z' fill='%23ff3b6b' stroke='%23fff' stroke-width='1.5'/%3E%3C/svg%3E") 14 14,pointer}
 /* Someone sent a heart to a photo further up or down */
 .glow{position:absolute;left:0;right:0;height:110px;opacity:0;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--heart) 60%,transparent),transparent)}

@@ -254,16 +254,25 @@ const Picker = (() => {
     float(r.left + x * r.width, r.top + y * r.height);
     sendHeart(id, x, y);
   }
+  // One glossy heart in a random color, swaying up from this point of the window.
+  const colors = [['#ff9dba', '#ff3b6b', '#d3124c'], ['#ff9a8f', '#ff3a3a', '#c20f2f'], ['#ffb3ec', '#f743b8', '#b8148a'], ['#e0b0ff', '#a855f7', '#6d28d9'], ['#ffd9a8', '#ff8a5c', '#f0466a']];
+  $('shades').innerHTML = colors.map((c, i) => `<radialGradient id="shade${i}" cx=".35" cy=".25" r=".9">${c.map((k, j) => `<stop offset="${j / 2}" stop-color="${k}"/>`).join('')}</radialGradient>`).join('');
   function float(x, y) {
     if (document.querySelectorAll('.heart').length >= 40) return;
-    const h = $('heartBtn').firstElementChild.cloneNode(true), side = Math.random() * 40 - 20;
-    h.setAttribute('class', 'heart'); h.style.left = `${x}px`; h.style.top = `${y}px`;
+    const h = $('heartBtn').firstElementChild.cloneNode(true), size = 50 + Math.random() * 14, way = Math.random() < .5 ? -1 : 1, sway = way * (15 + Math.random() * 8);
+    h.setAttribute('class', 'heart');
+    h.firstElementChild.setAttribute('fill', `url(#shade${Math.floor(Math.random() * colors.length)})`);
+    h.insertAdjacentHTML('beforeend', '<path class="shine" d="M5.6 9.2c.1-1.9 1.3-3 2.9-3.1"/>');
+    Object.assign(h.style, { left: `${x - size / 2}px`, top: `${y - size / 2}px`, width: `${size}px`, height: `${size}px` });
     ($('view').open ? $('view') : document.body).append(h);
+    const at = (dx, dy, more, opacity, offset) => ({ transform: `translate(${dx * sway}px,${dy}px) ${more}`, opacity, offset });
     h.animate(calm.matches ? [{ opacity: 1 }, { opacity: 0 }] : [
-      { transform: 'scale(.3)', opacity: 0 },
-      { transform: `translate(${side * .2}px,-14px) scale(1.25)`, opacity: 1, offset: .18 },
-      { transform: `translate(${side * .5}px,-40px) scale(1)`, opacity: 1, offset: .5 },
-      { transform: `translate(${side}px,-100px) scale(.9)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' }).onfinish = () => h.remove();
+      at(0, 0, 'scale(0)', 0, 0),
+      at(.3, -14, 'scale(1.25)', 1, .12),
+      at(.6, -30, 'scale(1)', 1, .2),
+      at(1, -74, `rotate(${sway * .7}deg)`, 1, .45),
+      at(-.8, -131, `rotate(${-sway * .7}deg)`, .9, .74),
+      at(.3, -175, 'scale(.8)', 0, 1)], { duration: 1600 }).onfinish = () => h.remove();
   }
   // The edge of Photos that is nearer to the photo glows for a second. More hearts keep it glowing.
   function glow(edge) {
