@@ -259,7 +259,7 @@ const Picker = (() => {
   $('shades').innerHTML = colors.map((c, i) => `<radialGradient id="shade${i}" cx=".35" cy=".25" r=".9">${c.map((k, j) => `<stop offset="${j / 2}" stop-color="${k}"/>`).join('')}</radialGradient>`).join('');
   function float(x, y) {
     if (document.querySelectorAll('.heart').length >= 40) return;
-    const h = $('heartBtn').firstElementChild.cloneNode(true), size = 50 + Math.random() * 14, way = Math.random() < .5 ? -1 : 1, sway = way * (15 + Math.random() * 8);
+    const h = $('heartBtn').firstElementChild.cloneNode(true), size = 40 + Math.random() * 10, way = Math.random() < .5 ? -1 : 1, sway = way * (15 + Math.random() * 8);
     h.setAttribute('class', 'heart');
     h.firstElementChild.setAttribute('fill', `url(#shade${Math.floor(Math.random() * colors.length)})`);
     h.insertAdjacentHTML('beforeend', '<path class="shine" d="M5.6 9.2c.1-1.9 1.3-3 2.9-3.1"/>');
