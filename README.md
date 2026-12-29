@@ -45,7 +45,7 @@ Good to know:
 - Removing photos from a pick does not change the picks made from it.
 - Two picks under the same parent cannot have the same name.
 - Guests never see each other's votes.
-- Rename or delete with a right click in the Albums list, the `⋯` button, or a long press on a phone.
+- Rename or delete picks, and delete votes, with a right click in the list, the `⋯` button, or a long press on a phone.
 
 ## Setup
 

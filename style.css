@@ -90,8 +90,8 @@ dialog{border:0;background:var(--bg);color:var(--ink)}
 #menu>li:last-child>button{color:var(--soft)}
 /* The "..." button takes the place of the number while the pointer is on the row. Phones use a long press. */
 .menu .more{display:none;flex:none;width:44px;padding:0;text-align:center;color:var(--soft)}
-@media(hover:hover){#menu>li:hover>.more,#menu>li:focus-within>.more{display:block}#menu>li:hover>.more+.num,#menu>li:focus-within>.more+.num{display:none}}
-#menu>li{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+@media(hover:hover){.menu>li:hover>.more,.menu>li:focus-within>.more{display:block}.menu>li:hover>.more+.num,.menu>li:focus-within>.more+.num{display:none}}
+.menu>li{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #actions{width:auto;padding:0;border-radius:12px;overflow:hidden}
 #actions li:hover{background:none}
 #actions button{flex:none;min-width:44px;padding:0;display:grid;place-items:center}

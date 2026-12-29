@@ -115,13 +115,7 @@ function drawAlbums() {
   const row = (hash, text, item, ...more) => {
     const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (now !== hash) go(hash); } });
     if (now.split('/')[0] === hash) b.setAttribute('aria-current', 'page');
-    const li = el('li', { item }, b);
-    if (item) li.append(el('button', { className: 'more', textContent: '⋯', ariaLabel: `Options for ${text}`, onclick: e => {
-      const r = e.currentTarget.getBoundingClientRect();
-      openActions(li, r.left, r.bottom - 6, !e.detail);
-    } }));
-    li.append(...more);
-    return li;
+    return listRow(item, b, ...more);
   };
   const star = a => {
     const on = starred.includes(a.id), b = el('button', { className: 'star', textContent: on ? '★' : '☆', ariaLabel: `Star ${a.title}`, ariaPressed: String(on) });
@@ -141,6 +135,15 @@ function drawAlbums() {
   });
   $('menu').replaceChildren(...[...mine].sort((a, b) => first(a) - first(b)).flatMap(a => [row('#' + a.token, a.title, { table: 'albums', id: a.id, title: a.title }, star(a)), ...(a.id === here?.album.id ? branch(null, 1) : [])]), row('#new', 'Create new album'));
 }
+// A line of the Albums or Votes list. item: {table, id, title}, for lines that can be renamed or deleted.
+function listRow(item, ...parts) {
+  const li = el('li', { item }, ...parts);
+  if (item) li.firstChild.after(el('button', { className: 'more', textContent: '⋯', ariaLabel: `Options for ${item.title}`, onclick: e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openActions(li, r.left, r.bottom - 6, !e.detail);
+  } }));
+  return li;
+}
 const place = (list, r) => { list.style.left = `${Math.max(8, Math.min(r.left - 12, document.documentElement.clientWidth - 228))}px`; list.style.top = `${r.bottom}px`; };
 $('menu').addEventListener('beforetoggle', guard(async e => {
   if (e.target !== $('menu') || e.newState !== 'open') return;
@@ -151,7 +154,7 @@ $('menu').addEventListener('beforetoggle', guard(async e => {
   if (now === visit && !busy()) { mine = list; if (a) a.picks = picks; drawAlbums(); }
 }));
 
-/* ---------- Rename and delete, from the Albums list ---------- */
+/* ---------- Rename and delete, from the Albums and Votes lists ---------- */
 // Opened by a right click, by the "..." button, or on a phone by a long press.
 const actions = $('actions'), busy = () => actions.matches(':popover-open') || !!$('menu').querySelector('.rename');
 const closeActions = () => { if (actions.matches(':popover-open')) actions.hidePopover(); };
@@ -169,39 +172,41 @@ function openActions(li, x, y, keyboard) {
     const sure = el('button', { className: 'sure', textContent: 'Delete?', onclick: guard(async e => {
       if (e.detail > 1) return;    // the second half of a double click on the icon
       sure.disabled = true;
-      try { await deletePick(id); } finally { sure.disabled = false; }
+      try { await (table === 'picks' ? deletePick : deleteVote)(id); } finally { sure.disabled = false; }
     }) });
     trash.replaceWith(sure); put(); sure.focus({ focusVisible: false });
   });
   const pencil = icon('Rename', 'M3 15l.8-3.4L12 3.4 14.6 6 6.4 14.2zM10.4 5l2.6 2.6', () => { closeActions(); renameRow(li); });
-  actions.replaceChildren(el('li', {}, pencil, ...(table === 'picks' ? [trash] : [])));
+  actions.replaceChildren(el('li', {}, ...(table === 'responses' ? [] : [pencil]), ...(table === 'albums' ? [] : [trash])));
   actions.ariaLabel = title;
   li.append(actions);              // inside the list, so that using it does not close the list
   actions.showPopover();
   put();
   if (keyboard) actions.querySelector('button').focus();
 }
-const rowOf = e => { const li = !actions.contains(e.target) && e.target.closest('#menu > li'); return li?.item && !li.querySelector('.rename') ? li : null; };
+const rowOf = e => { const li = !actions.contains(e.target) && e.target.closest('#menu > li, #votes > li'); return li?.item && !li.querySelector('.rename') ? li : null; };
 
 let press = null, held = false;    // held: a long press opened the menu, so lifting the finger is not a click
-$('menu').addEventListener('contextmenu', e => {
-  if (e.target.closest('.rename')) return;
-  e.preventDefault();
-  const li = rowOf(e);
-  if (li && !held) openActions(li, e.clientX, e.clientY);
-});
-$('menu').addEventListener('pointerdown', e => {
-  held = false;
-  const li = e.pointerType === 'touch' && rowOf(e);
-  if (li) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; openActions(li, e.clientX, e.clientY); }, 450) };
-});
 const letGo = () => { clearTimeout(press?.t); press = null; };
-$('menu').addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
+for (const list of [$('menu'), $('votes')]) {
+  list.addEventListener('contextmenu', e => {
+    if (e.target.closest('.rename')) return;
+    e.preventDefault();
+    const li = rowOf(e);
+    if (li && !held) openActions(li, e.clientX, e.clientY);
+  });
+  list.addEventListener('pointerdown', e => {
+    held = false;
+    const li = e.pointerType === 'touch' && rowOf(e);
+    if (li) press = { x: e.clientX, y: e.clientY, t: setTimeout(() => { press = null; held = true; openActions(li, e.clientX, e.clientY); }, 450) };
+  });
+  list.addEventListener('pointermove', e => { if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) letGo(); });
+  list.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  list.addEventListener('beforetoggle', e => { if (e.target === list && e.newState === 'closed') { letGo(); closeActions(); } });
+}
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, letGo);
-$('menu').addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener('pointerdown', e => { if (!actions.contains(e.target)) closeActions(); }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && actions.matches(':popover-open')) { e.preventDefault(); closeActions(); } }, true);
-$('menu').addEventListener('beforetoggle', e => { if (e.target === $('menu') && e.newState === 'closed') { letGo(); closeActions(); } });
 
 function renameRow(li) {
   const { title } = li.item, input = el('input', { className: 'rename', maxLength: 100, value: title, ariaLabel: 'Name' });
@@ -235,6 +240,15 @@ async function rename({ table, id }, title) {
   ok(await db.from(table).update({ title }).eq('id', id));
   for (const x of [...mine, ...(a ? [a, a.album, ...a.above, ...a.picks] : [])]) if (x.id === id) x.title = title;
   if (a && a === here) showTitle(a);
+}
+async function deleteVote(id) {
+  const a = here;
+  ok(await db.from('responses').delete().eq('id', id));
+  say('Vote deleted.');
+  if (a !== here) return;
+  if (a.view) return a.view.id === id ? go('#' + a.token) : route();
+  a.votes = await votesOf(a);
+  closeActions(); a.countVotes(); drawVotes();
 }
 async function deletePick(id) {
   const a = here, picks = await picksOf(a.album.id), self = picks.find(p => p.id === id);
@@ -392,27 +406,26 @@ function menuOf(a) {
   const count = el('button', { id: 'votesButton', popoverTargetElement: $('votes') });
   a.countVotes = () => count.textContent = a.votes.length ? `Votes (${a.votes.length > 99 ? '99+' : a.votes.length})` : 'Votes';
   a.countVotes();
-  if (a.view?.voters) return [count];
-  if (a.view) return [twice('Delete vote', async () => { ok(await db.from('responses').delete().eq('id', a.view.id)); go('#' + a.token); say('Vote deleted.'); }), count];
+  if (a.view) return [count];
   return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) })];
 }
 
 // The list under the Votes button: all votes together, then each person. A line opens its photos.
 function drawVotes() {
-  const a = here, row = (view, text, k) => {
+  const a = here, row = (view, text, k, item) => {
     const hash = `#${a.token}/${view}`, b = el('button', { textContent: text, onclick: () => { $('votes').hidePopover(); if (location.hash !== hash) go(hash); } });
     if (location.hash === hash) b.setAttribute('aria-current', 'page');
-    return el('li', {}, b, el('span', { className: 'num', textContent: k }));
+    return listRow(item, b, el('span', { className: 'num', textContent: k }));
   };
-  $('votes').replaceChildren(...(a.votes.length ? [row('votes', 'All votes', allVotes(a).ids.length), ...a.votes.map(r => row(r.id, r.name, r.ids.length))] : [el('li', { className: 'none', textContent: 'No votes yet' })]));
+  $('votes').replaceChildren(...(a.votes.length ? [row('votes', 'All votes', allVotes(a).ids.length), ...a.votes.map(r => row(r.id, r.name, r.ids.length, { table: 'responses', id: r.id, title: r.name }))] : [el('li', { className: 'none', textContent: 'No votes yet' })]));
 }
 $('votes').addEventListener('beforetoggle', guard(async e => {
-  if (e.newState !== 'open') return;
+  if (e.target !== $('votes') || e.newState !== 'open') return;
   const a = here;
   place($('votes'), $('votesButton').getBoundingClientRect());
   drawVotes();
   const list = await votesOf(a);
-  if (a === here) { a.votes = list; a.countVotes(); drawVotes(); }
+  if (a === here && !busy()) { a.votes = list; a.countVotes(); drawVotes(); }
 }));
 
 function panel(title, ...kids) {
