@@ -266,12 +266,12 @@ const Picker = (() => {
     Object.assign(h.style, { left: `${x - size / 2}px`, top: `${y - size / 2}px`, width: `${size}px`, height: `${size}px` });
     ($('view').open ? $('view') : document.body).append(h);
     const at = (dx, dy, more, opacity, offset) => ({ transform: `translate(${dx * sway}px,${dy}px) ${more}`, opacity, offset });
-    h.animate(calm.matches ? [{ opacity: 1 }, { opacity: 0 }] : [
-      at(0, 0, 'scale(0)', 0, 0),
-      at(.3, -14, 'scale(1.25)', 1, .12),
-      at(.6, -30, 'scale(1)', 1, .2),
-      at(1, -74, `rotate(${sway * .7}deg)`, 1, .45),
-      at(-.8, -131, `rotate(${-sway * .7}deg)`, .9, .74),
+    h.animate(calm.matches ? [{ opacity: .8 }, { opacity: 0 }] : [
+      at(0, 0, 'scale(0)', .8, 0),
+      at(.3, -14, 'scale(1.25)', .8, .12),
+      at(.6, -30, 'scale(1)', .8, .2),
+      at(1, -74, `rotate(${sway * .7}deg)`, .8, .45),
+      at(-.8, -131, `rotate(${-sway * .7}deg)`, .8, .74),
       at(.3, -175, 'scale(.8)', 0, 1)], { duration: 1600 }).onfinish = () => h.remove();
   }
   // The edge of Photos that is nearer to the photo glows for a second. More hearts keep it glowing.
