@@ -37,7 +37,7 @@ Each word has one meaning, on screen and in the code.
    ```
 
 3. Every album and every pick has its own link, its own number to select and its own votes. A pick link shows only the photos of that pick.
-4. **Votes** in the header lists who voted. Clicking a name shows only that person's vote, the checkboxes combine several, and **All votes** combines everyone. The photos are then sorted by votes, each with its number, while the owner keeps selecting. Clicking the name again brings back the usual order.
+4. **Votes** in the header lists who voted. Clicking a name shows only that person's vote, the checkboxes combine several, and **All votes** combines everyone. The photos are then sorted by votes, each with its number, while the owner keeps selecting. Clicking the name again brings back the usual order. The larger view of a photo lists who voted for it.
 
 Good to know:
 

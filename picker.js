@@ -188,6 +188,10 @@ const Picker = (() => {
     if ($('big').getAttribute('src') !== p.full) $('big').src = p.full;
     $('big').alt = p.name;
     $('view').classList.toggle('on', on);
+    $('view').classList.toggle('named', !!label);   // keeps room for the names, so that the photo does not jump between steps
+    $('names').hidden = !p.voters;
+    $('names').replaceChildren(...(p.voters || []).map(v => el('li', { textContent: v })));
+    $('names').scrollTop = 0;
     $('toggle').textContent = on ? 'Remove' : 'Select';
     if (!$('view').open) { if ($('msg').matches(':popover-open')) $('msg').hidePopover(); $('view').showModal(); $('view').focus(); }
     for (const k of [1, -1]) new Image().src = at(k).full;   // so that the neighbors open at once
@@ -197,7 +201,7 @@ const Picker = (() => {
   $('next').onclick = () => step(1);
   $('toggle').onclick = () => { if (move(cur)) enlarge(cur); };
   $('view').onclick = e => {
-    if (!e.target.closest('button,img')) return $('view').close();
+    if (!e.target.closest('button,img,#names')) return $('view').close();
     if (e.detail) $('view').focus();   // keep the focus ring for people who tab to the buttons
   };
   $('view').onclose = () => { $('big').removeAttribute('src'); const p = photos.get(cur); (side === $('pool') ? p?.copy : p?.el)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
