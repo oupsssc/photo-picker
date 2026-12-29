@@ -47,6 +47,7 @@ Good to know:
 - Removing photos from a pick does not change the picks made from it.
 - Two picks under the same parent cannot have the same name.
 - Guests never see each other's votes.
+- When someone sends a heart to a photo further up or down, that edge of the photos glows pink.
 - Rename or delete picks, and delete votes, with a right click in the list, the `⋯` button, or a long press on a phone.
 
 ## Setup

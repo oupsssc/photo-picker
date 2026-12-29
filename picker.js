@@ -265,6 +265,13 @@ const Picker = (() => {
       { transform: `translate(${side * .5}px,-40px) scale(1)`, opacity: 1, offset: .5 },
       { transform: `translate(${side}px,-100px) scale(.9)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' }).onfinish = () => h.remove();
   }
+  // The edge of Photos that is nearer to the photo glows for a second. More hearts keep it glowing.
+  function glow(edge) {
+    const g = $(edge), [now] = g.getAnimations();
+    if (edge === 'above') g.style.top = `${$('grid').offsetTop}px`;
+    if (now) { now.currentTime = Math.min(now.currentTime, 300); return; }
+    g.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 1, offset: .5 }, { opacity: 0 }], { duration: 1200 });
+  }
   // A heart from someone else, at x and y (0 to 1) on the photo.
   function heart(id, x, y) {
     const p = photos.get(id), part = v => v >= 0 && v <= 1 ? v : .5;
@@ -272,8 +279,8 @@ const Picker = (() => {
     const open = $('view').open, r = (open ? $('big') : p.el).getBoundingClientRect(), box = $('grid').getBoundingClientRect();
     const left = r.left + part(x) * r.width, top = r.top + part(y) * r.height;
     if (open) { if (cur === id) float(left, top); return; }
-    if (r.bottom < box.top + 24) return;
-    if (r.top > box.bottom - 24) return;
+    if (r.bottom < box.top + 24) return glow('above');
+    if (r.top > box.bottom - 24) return glow('below');
     float(left, Math.max(box.top + 12, Math.min(top, box.bottom - 12)));
   }
 
