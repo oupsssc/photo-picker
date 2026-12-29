@@ -390,7 +390,7 @@ function voteId(token) {
 /* ---------- Owner menu ---------- */
 function menuOf(a) {
   const count = el('button', { id: 'votesButton', popoverTargetElement: $('votes') });
-  a.countVotes = () => count.textContent = a.votes.length ? `Votes (${a.votes.length})` : 'Votes';
+  a.countVotes = () => count.textContent = a.votes.length ? `Votes (${a.votes.length > 99 ? '99+' : a.votes.length})` : 'Votes';
   a.countVotes();
   if (a.view?.voters) return [count];
   if (a.view) return [twice('Delete vote', async () => { ok(await db.from('responses').delete().eq('id', a.view.id)); go('#' + a.token); say('Vote deleted.'); }), count];
