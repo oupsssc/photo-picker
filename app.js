@@ -2,8 +2,6 @@
 //   index.html                 the album you opened last (after signing in)
 //   index.html#new             make an album
 //   index.html#<token>         an album or a pick, for its owner and for anyone with the link
-//   index.html#<token>/<id>    the vote of one person, for the owner
-//   index.html#<token>/votes   all votes together, most voted photos first, for the owner
 //   index.html#invite=<code>   sign up
 const LIMIT = 300;               // photos per invited person, enforced in schema.sql
 const db = SUPABASE_URL && window.supabase ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
@@ -34,10 +32,10 @@ async function route() {
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
   try {
-    const [, token, view] = location.hash.match(/^#([0-9a-f]{32})(?:\/(votes|[0-9a-f-]{36}))?$/) || [];
+    const [, token] = location.hash.match(/^#([0-9a-f]{32})(?:\/|$)/) || [];
     const session = db ? (await db.auth.getSession()).data.session : null;
     if (stale()) return;
-    if (token) return await openAlbum(token, view, session, stale);
+    if (token) return await openAlbum(token, session, stale);
     if (!db) return page(big('Could not load the page'), soft('Check your connection and reload.'));
     if (!session) return signedOut();
     me = ok(await db.rpc('me'));
@@ -114,7 +112,7 @@ function drawAlbums() {
   const starred = stars(), now = location.hash;
   const row = (hash, text, item, ...more) => {
     const b = el('button', { textContent: text, onclick: () => { $('menu').hidePopover(); if (now !== hash) go(hash); } });
-    if (now.split('/')[0] === hash) b.setAttribute('aria-current', 'page');
+    if (now === hash) b.setAttribute('aria-current', 'page');
     return listRow(item, b, ...more);
   };
   const star = a => {
@@ -246,9 +244,8 @@ async function deleteVote(id) {
   ok(await db.from('responses').delete().eq('id', id));
   say('Vote deleted.');
   if (a !== here) return;
-  if (a.view) return a.view.id === id ? go('#' + a.token) : route();
-  a.votes = await votesOf(a);
-  closeActions(); a.countVotes(); drawVotes();
+  setVotes(a, await votesOf(a));
+  closeActions(); drawVotes();
 }
 async function deletePick(id) {
   const a = here, picks = await picksOf(a.album.id), self = picks.find(p => p.id === id);
@@ -299,7 +296,7 @@ async function copy(text, done) { try { await navigator.clipboard.writeText(text
 
 /* ---------- One album, or a pick made from it ---------- */
 // The level on screen, for its owner: {table, id, token, title, n, open, photos, album, picks: every pick of the album, above: the picks it came from,
-// votes: [{id, name, ids}], view: the vote on screen, or all of them together, if any}
+// votes: [{id, name, ids}], shown: ids of the votes turned on in the Votes list}
 let here = null;
 
 async function findOwn(token) {
@@ -310,10 +307,10 @@ async function findOwn(token) {
 }
 const picksOf = async id => ok(await db.from('picks').select('id,parent_id,token,title,photo_ids').eq('album_id', id).order('created_at'));
 
-async function openAlbum(token, view, session, stale) {
+async function openAlbum(token, session, stale) {
   const own = session ? await findOwn(token) : null;
   if (stale()) return;
-  if (own) return openOwn(own, view, stale);
+  if (own) return openOwn(own, stale);
   const a = await rpc('open_album', { p_token: token });
   if (stale()) return;
   if (session) $('home').hidden = false;
@@ -325,7 +322,7 @@ async function openAlbum(token, view, session, stale) {
     send: (name, ids) => rpc('send_picks', { p_token: token, p_response: voteId(token), p_name: name, p_photos: ids }) });
 }
 
-async function openOwn({ album, pick }, view, stale) {
+async function openOwn({ album, pick }, stale) {
   const all = [];
   for (;;) {                       // the server hands over at most 1000 rows at a time
     const part = ok(await db.from('photos').select('id,name,path,thumb,position').eq('album_id', album.id).order('position').order('id').range(all.length, all.length + 999));
@@ -335,26 +332,24 @@ async function openOwn({ album, pick }, view, stale) {
   const picks = await picksOf(album.id);
   const only = pick && new Set(pick.photo_ids), above = [];
   for (let p = pick; p = picks.find(x => x.id === p?.parent_id);) above.unshift(p);
-  const a = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all };
+  const a = { ...(pick || album), table: pick ? 'picks' : 'albums', album, picks, above, photos: only ? all.filter(p => only.has(p.id)) : all, shown: new Set() };
   a.votes = await votesOf(a);
   if (stale()) return;
   here = a;
-  if (view) { a.view = view === 'votes' ? allVotes(a) : a.votes.find(r => r.id === view); if (!a.view) history.replaceState(null, '', '#' + a.token); }
   try { localStorage.setItem(LAST, a.token); } catch {}
   if (!mine.length) myAlbums().then(l => { mine = l; drawAlbums(); }).catch(() => {});  // ready before the list is opened
   heading('', ...menuOf(a), signOut());
   showTitle(a);
   $('home').hidden = false; $('page').hidden = true;
-  const key = a.view ? `${a.token}/${a.view.id}` : a.token, byId = a.view && new Map(a.photos.map(p => [p.id, p]));
-  Picker.open({ token: key, n: a.view && Picker.goal(key) || a.n, owner: true, photos: (byId ? a.view.ids.map(i => byId.get(i)) : a.photos).map(p => ({ id: p.id, voters: a.view?.voters?.get(p.id), name: p.name, src: file(p.thumb), full: file(p.path) })),
-    empty: a.view?.voters ? 'No votes yet.' : pick || a.view ? 'These photos were deleted.' : undefined,
-    saveGoal: async v => { if (a.view) Picker.goal(key, v); else await change(a, { n: v }); },   // while looking at votes, the number is only the owner's own
+  Picker.open({ token: a.token, n: a.n, owner: true, photos: a.photos.map(p => ({ id: p.id, name: p.name, src: file(p.thumb), full: file(p.path) })),
+    empty: pick ? 'These photos were deleted.' : undefined,
+    saveGoal: v => change(a, { n: v }),
     suggest: () => newName(a),
     send: (title, ids) => savePick(a, title, ids),
     // The owner's vote has the id of its album or pick, so there is one for each, on any device.
-    vote: a.view ? undefined : async ids => {
+    vote: async ids => {
       await rpc('send_picks', { p_token: a.token, p_response: a.id, p_name: 'Me', p_photos: ids });
-      a.votes = await votesOf(a); a.countVotes();
+      setVotes(a, await votesOf(a));
     } });
 }
 // The votes for this level: the owner's own, then the newest first (table "responses"), without photos that are gone.
@@ -364,20 +359,30 @@ async function votesOf(a) {
   list.sort((x, y) => (y.id === a.id) - (x.id === a.id));
   return list.map(r => { const sent = new Set(r.photo_ids); return { id: r.id, name: r.name, ids: a.photos.map(p => p.id).filter(i => sent.has(i)) }; });
 }
-// Every photo in at least one vote, most votes first, then in album order. Counted each time, never stored.
-function allVotes(a) {
-  const voters = new Map();        // photo id -> names
-  for (const v of a.votes) for (const i of v.ids) voters.set(i, [v.name, ...(voters.get(i) || [])]);
-  const ids = a.photos.map(p => p.id).filter(i => voters.has(i)).sort((x, y) => voters.get(y).length - voters.get(x).length);
-  return { id: 'votes', name: 'All votes', ids, voters };
+// Puts the votes that are turned on into Photos: most voted first, then album order, with the number on the photo. Never stored.
+function showVotes(a) {
+  const on = a.votes.filter(v => a.shown.has(v.id)), voters = new Map();   // photo id -> names
+  for (const v of on) for (const i of v.ids) voters.set(i, [...(voters.get(i) || []), v.name]);
+  const count = p => voters.get(p.id)?.length || 0;
+  Picker.arrange([...a.photos].sort((x, y) => count(y) - count(x)).map(p => p.id), voters,
+    !on.length ? '' : on.length === 1 ? on[0].name : allOn(a) ? 'All votes' : many(on.length, 'vote'));
+}
+const allOn = a => a.votes.length > 0 && a.shown.size === a.votes.length;
+// Takes in a fresh list. While all votes are on, new ones are on too.
+function setVotes(a, list) {
+  const all = allOn(a), before = JSON.stringify([a.votes.filter(v => a.shown.has(v.id))]);
+  a.votes = list;
+  a.shown = new Set(list.map(v => v.id).filter(i => all || a.shown.has(i)));
+  a.countVotes();
+  if (before !== JSON.stringify([list.filter(v => a.shown.has(v.id))])) showVotes(a);
 }
 const change = async (a, values) => { ok(await db.from(a.table).update(values).eq('id', a.id)); Object.assign(a, values); };
 
 // "Kiki > First cut": the names before the last one are links back.
 function showTitle(a) {
-  const before = [...(a.table === 'picks' ? [a.album, ...a.above] : []), ...(a.view ? [a] : [])], title = a.view?.name || a.title;
-  document.title = title;
-  $('title').replaceChildren(...before.flatMap(x => [el('a', { href: '#' + x.token, textContent: x.title }), el('i', { textContent: '›' })]), title);
+  const before = a.table === 'picks' ? [a.album, ...a.above] : [];
+  document.title = a.title;
+  $('title').replaceChildren(...before.flatMap(x => [el('a', { href: '#' + x.token, textContent: x.title }), el('i', { textContent: '›' })]), a.title);
 }
 
 // Names are unique among picks with the same parent, whatever the case. The same name may be used elsewhere.
@@ -406,18 +411,22 @@ function menuOf(a) {
   const count = el('button', { id: 'votesButton', popoverTargetElement: $('votes') });
   a.countVotes = () => count.textContent = a.votes.length ? `Votes (${a.votes.length > 99 ? '99+' : a.votes.length})` : 'Votes';
   a.countVotes();
-  if (a.view) return [count];
   return [el('button', { textContent: 'Share', onclick: () => sharePanel(a) }), count, el('button', { textContent: 'Settings', onclick: () => settingsPanel(a) })];
 }
 
-// The list under the Votes button: all votes together, then each person. A line opens its photos.
+// The list under the Votes button. A name shows only that person's vote, a checkbox adds or removes one.
 function drawVotes() {
-  const a = here, row = (view, text, k, item) => {
-    const hash = `#${a.token}/${view}`, b = el('button', { textContent: text, onclick: () => { $('votes').hidePopover(); if (location.hash !== hash) go(hash); } });
-    if (location.hash === hash) b.setAttribute('aria-current', 'page');
-    return listRow(item, b, el('span', { className: 'num', textContent: k }));
-  };
-  $('votes').replaceChildren(...(a.votes.length ? [row('votes', 'All votes', allVotes(a).ids.length), ...a.votes.map(r => row(r.id, r.name, r.ids.length, { table: 'responses', id: r.id, title: r.name }))] : [el('li', { className: 'none', textContent: 'No votes yet' })]));
+  const a = here, turn = ids => { a.shown = new Set(ids); marks(); showVotes(a); $('grid').scrollTop = 0; };
+  const all = el('button', { textContent: 'All votes', onclick: () => turn(allOn(a) ? [] : a.votes.map(v => v.id)) });
+  const rows = a.votes.map(v => {
+    const box = el('input', { type: 'checkbox', ariaLabel: `Show ${v.name}`, onchange: () => turn(box.checked ? [...a.shown, v.id] : [...a.shown].filter(i => i !== v.id)) });
+    return { v, box, li: listRow({ table: 'responses', id: v.id, title: v.name },
+      el('button', { textContent: v.name, onclick: () => turn(a.shown.size === 1 && a.shown.has(v.id) ? [] : [v.id]) }), el('label', { className: 'check' }, box)) };
+  });
+  const marks = () => { all.ariaPressed = String(allOn(a)); for (const { v, box } of rows) box.checked = a.shown.has(v.id); };
+  marks();
+  $('votes').replaceChildren(...(rows.length ? [listRow(null, all, el('span', { className: 'num', textContent: new Set(a.votes.flatMap(v => v.ids)).size })), ...rows.map(r => r.li)]
+    : [el('li', { className: 'none', textContent: 'No votes yet' })]));
 }
 $('votes').addEventListener('beforetoggle', guard(async e => {
   if (e.target !== $('votes') || e.newState !== 'open') return;
@@ -425,7 +434,7 @@ $('votes').addEventListener('beforetoggle', guard(async e => {
   place($('votes'), $('votesButton').getBoundingClientRect());
   drawVotes();
   const list = await votesOf(a);
-  if (a === here && !busy()) { a.votes = list; a.countVotes(); drawVotes(); }
+  if (a === here && !busy()) { setVotes(a, list); drawVotes(); }
 }));
 
 function panel(title, ...kids) {

@@ -2,6 +2,7 @@
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
   let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null, vote = null;
+  let order = [], label = '';      // ids as shown on the left, and what they are sorted by
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked: selected, ...(owner ? {} : { name: $('who').value }) })); } catch {} };
@@ -11,7 +12,7 @@ const Picker = (() => {
     $('got').textContent = c; $('want').textContent = n;
     if (document.activeElement !== $('goal')) showGoal(n);
     $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All selected' : `${n - c} to go`;
-    $('rest').textContent = many(photos.size, 'photo');
+    $('rest').textContent = many(photos.size, 'photo') + (label && ` · ${label}`);
     $('clear').disabled = !c;
     $('sendBtn').disabled = $('voteBtn').disabled = !n || c !== n;
     if (c !== n) askName(false);
@@ -52,7 +53,6 @@ const Picker = (() => {
     const im = t.querySelector('img');
     im.onload = () => t.style.setProperty('--r', im.naturalWidth / im.naturalHeight);
     im.src = p.src;
-    if (p.voters) t.append(el('span', { className: 'tally' }, el('b', { textContent: p.voters.length }), el('span', { textContent: p.voters.join(', ') })));
     return t;
   }
   // Marks the photo on the left and adds or removes its copy on the right.
@@ -179,7 +179,7 @@ const Picker = (() => {
   // Opened from Selected, it stays within the photos selected at that moment, so a removed one can be selected again.
   function view(id, panel) {
     side = panel;
-    tour = side === $('pool') ? [...selected] : [...photos.keys()];
+    tour = side === $('pool') ? [...selected] : order;
     enlarge(id);
   }
   function enlarge(id) {
@@ -245,11 +245,11 @@ const Picker = (() => {
   function close() {
     drop(false);
     if ($('view').open) $('view').close();
-    photos.clear(); selected = [];
+    photos.clear(); selected = []; order = []; label = '';
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full, voters?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos,
+  // album: {token, n, photos: [{id, name, src, full}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos,
   //   send(name, ids): saves the owner's pick or sends the guest's vote, vote?(ids): sends the owner's vote}
   function open(album) {
     close();
@@ -269,21 +269,27 @@ const Picker = (() => {
     for (const a of album.photos) {
       const p = { ...a, copy: null };
       p.el = tile(p);
-      p.el.firstChild.setAttribute('aria-label', p.voters ? `${p.name}, ${many(p.voters.length, 'vote')}: ${p.voters.join(', ')}` : p.name);
+      p.el.firstChild.setAttribute('aria-label', p.name);
       p.el.firstChild.setAttribute('aria-pressed', false);
       photos.set(p.id, p);
     }
-    $('grid').append(...[...photos.values()].map(p => p.el));
+    order = [...photos.keys()];
+    $('grid').append(...order.map(i => photos.get(i).el));
     for (const i of selected) mark(photos.get(i));
     $('pick').hidden = false;
     status();
   }
-  // How many to select, kept in this browser for lists that have no number of their own.
-  function goal(token, v) {
-    const at = 'photo-picker:' + token;
-    let old = {}; try { old = JSON.parse(localStorage.getItem(at)) || {}; } catch {}
-    if (v) try { localStorage.setItem(at, JSON.stringify({ ...old, goal: v })); } catch {}
-    return old.goal;
+  // Puts the photos in this order. voters: photo id -> names; the photo shows how many. label: what the order is, next to the number of photos.
+  function arrange(ids, voters, text) {
+    order = ids; label = text;
+    for (const p of photos.values()) {
+      p.voters = voters.get(p.id);
+      p.el.querySelector('.tally')?.remove();
+      if (p.voters) p.el.append(el('span', { className: 'tally', textContent: p.voters.length }));
+      p.el.firstChild.setAttribute('aria-label', p.voters ? `${p.name}, ${many(p.voters.length, 'vote')}: ${p.voters.join(', ')}` : p.name);
+    }
+    $('grid').append(...order.map(i => photos.get(i).el));
+    status();
   }
-  return { open, close, goal, selected: () => [...selected] };
+  return { open, close, arrange, selected: () => [...selected] };
 })();

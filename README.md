@@ -16,7 +16,7 @@ Each word has one meaning, on screen and in the code.
 | **Select / Selected** | To choose a photo / the right panel with the photos chosen so far. |
 | **Pick** | A set of photos the owner saved under a name. It sits under its album in **Albums**. |
 | **Vote** | The photos one person chose and sent. One per person for each album or pick. |
-| **All votes** | Every photo with at least one vote, most voted first. |
+| **All votes** | Everyone's votes counted together. |
 
 | Button | Who | What it does |
 |---|---|---|
@@ -37,7 +37,7 @@ Each word has one meaning, on screen and in the code.
    ```
 
 3. Every album and every pick has its own link, its own number to select and its own votes. A pick link shows only the photos of that pick.
-4. **Votes** in the header lists all votes together and each person's vote. Opening one shows its photos, and the owner can save a new pick from there.
+4. **Votes** in the header lists who voted. Clicking a name shows only that person's vote, the checkboxes combine several, and **All votes** combines everyone. The photos are then sorted by votes, each with its number, while the owner keeps selecting. Clicking the name again brings back the usual order.
 
 Good to know:
 
