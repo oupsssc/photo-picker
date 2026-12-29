@@ -1,7 +1,7 @@
 // The screen for selecting photos: all of them on the left, copies of the selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
-  let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null;
+  let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null, vote = null;
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
   const remember = () => { try { localStorage.setItem(key, JSON.stringify({ ...recall(), picked: selected, ...(owner ? {} : { name: $('who').value }) })); } catch {} };
@@ -13,7 +13,7 @@ const Picker = (() => {
     $('left').textContent = !n ? empty : c > n ? `${c - n} too many` : c === n ? 'All selected' : `${n - c} to go`;
     $('rest').textContent = many(photos.size, 'photo');
     $('clear').disabled = !c;
-    $('sendBtn').disabled = !n || c !== n;
+    $('sendBtn').disabled = $('voteBtn').disabled = !n || c !== n;
     if (c !== n) askName(false);
     $('pool').querySelectorAll('.slot').forEach(e => e.remove());
     for (let i = c; i < Math.min(n, c + 60); i++) $('pool').append(el('div', { className: 'slot' }));
@@ -21,7 +21,7 @@ const Picker = (() => {
   // The owner names a pick when saving it: the first press shows the field, the second one saves.
   function askName(on) {
     if (!owner) return;
-    $('who').hidden = !on;
+    $('who').hidden = !on; $('voteBtn').hidden = on || !vote;
     $('sendBtn').textContent = on ? 'Save' : 'Save pick';
     if (on) { $('who').value = suggest(); $('who').select(); }
   }
@@ -230,6 +230,18 @@ const Picker = (() => {
     b.textContent = owner && $('who').hidden ? 'Save pick' : text; status();
   };
 
+  // The owner votes with this button. Guests vote with the form, which has their name.
+  $('voteBtn').onclick = async () => {
+    const b = $('voteBtn'), album = key;
+    b.disabled = true;
+    try { await vote(selected); say('Voted. Voting again replaces your vote.'); }
+    catch (err) {
+      say({ album_closed: 'The link is closed. Reopen it under Share to vote.', bad_picks: 'The album has changed. Reload the page and check your selection.',
+        album_full: 'No more votes can be added here.' }[err.message] || 'Your vote was not sent. Check your connection and try again.');
+    }
+    if (album === key) status();
+  };
+
   function close() {
     drop(false);
     if ($('view').open) $('view').close();
@@ -237,10 +249,11 @@ const Picker = (() => {
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
-  // album: {token, n, photos: [{id, name, src, full, voters?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos, send(name, ids)}
+  // album: {token, n, photos: [{id, name, src, full, voters?: names}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos,
+  //   send(name, ids): saves the owner's pick or sends the guest's vote, vote?(ids): sends the owner's vote}
   function open(album) {
     close();
-    ({ owner, send, saveGoal, suggest, empty = 'Add photos under Settings.' } = album);
+    ({ owner, send, saveGoal, suggest, vote, empty = 'Add photos under Settings.' } = album);
     $('send').hidden = !album.photos.length;
     $('want').hidden = owner && !!album.photos.length;
     $('goal').hidden = !$('want').hidden;
@@ -251,6 +264,7 @@ const Picker = (() => {
     $('who').value = owner ? '' : old.name || ''; $('who').hidden = owner;
     $('who').placeholder = $('who').ariaLabel = owner ? 'Name' : 'Your name';
     $('who').maxLength = owner ? 100 : 60; $('who').autocomplete = owner ? 'off' : 'name';
+    $('voteBtn').hidden = !vote;
     $('sendBtn').textContent = owner ? 'Save pick' : 'Vote';
     for (const a of album.photos) {
       const p = { ...a, copy: null };

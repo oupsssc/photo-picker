@@ -336,12 +336,18 @@ async function openOwn({ album, pick }, view, stale) {
     empty: a.view?.voters ? 'No votes yet.' : pick || a.view ? 'These photos were deleted.' : undefined,
     saveGoal: async v => { if (a.view) Picker.goal(key, v); else await change(a, { n: v }); },   // while looking at votes, the number is only the owner's own
     suggest: () => newName(a),
-    send: (title, ids) => savePick(a, title, ids) });
+    send: (title, ids) => savePick(a, title, ids),
+    // The owner's vote has the id of its album or pick, so there is one for each, on any device.
+    vote: a.view ? undefined : async ids => {
+      await rpc('send_picks', { p_token: a.token, p_response: a.id, p_name: 'Me', p_photos: ids });
+      a.votes = await votesOf(a); a.countVotes();
+    } });
 }
-// The votes for this level, newest first (table "responses"), without photos that are gone.
+// The votes for this level: the owner's own, then the newest first (table "responses"), without photos that are gone.
 async function votesOf(a) {
   const all = db.from('responses').select('id,name,photo_ids').eq('album_id', a.album.id);
   const list = ok(await (a.table === 'picks' ? all.eq('pick_id', a.id) : all.is('pick_id', null)).order('updated_at', { ascending: false }));
+  list.sort((x, y) => (y.id === a.id) - (x.id === a.id));
   return list.map(r => { const sent = new Set(r.photo_ids); return { id: r.id, name: r.name, ids: a.photos.map(p => p.id).filter(i => sent.has(i)) }; });
 }
 // Every photo in at least one vote, most votes first, then in album order. Counted each time, never stored.
