@@ -80,6 +80,26 @@ const Picker = (() => {
     im.animate([{ transform: 'none', opacity: 1 }, { transform: 'scale(.8)', opacity: 0 }], { duration: 160, easing: 'ease-in' }).onfinish = () => im.remove();
   }
 
+  // Photos slide to their new places when the order changes. Only those in sight move, and from no farther than just outside the panel,
+  // so that a photo from the end of a long album does not race past.
+  let slides = [];
+  function slide(reorder) {
+    const box = $('grid').getBoundingClientRect(), all = [...photos.values()], places = () => all.map(p => p.el.getBoundingClientRect());
+    const still = calm.matches || $('view').open || !box.height, from = still || places();   // places on the way, if the last slide is not over
+    slides.forEach(a => a.cancel()); slides = [];
+    reorder();
+    if (still) return;
+    const to = places(), seen = r => r.bottom > box.top && r.top < box.bottom;
+    const near = r => Math.max(box.top - r.height, Math.min(r.top, box.bottom));
+    all.forEach((p, i) => {
+      const a = from[i], b = to[i];
+      if (!seen(a) && !seen(b) || Math.hypot(a.left - b.left, a.top - b.top) < 1) return;
+      const zIndex = p.voters ? 1 : 0;   // photos with votes pass over the others
+      slides.push(p.el.animate([{ transform: `translate(${a.left - b.left}px,${near(a) - b.top}px)`, zIndex }, { transform: `translate(0,${near(b) - b.top}px)`, zIndex }],
+        { duration: 320, easing: 'cubic-bezier(.3,0,.1,1)' }));
+    });
+  }
+
   function move(id, want = !selected.includes(id), motion = true) {
     if (want === selected.includes(id)) return true;
     if (want && selected.length >= n) { say(`You already have ${n}. Remove one first.`); return false; }
@@ -283,16 +303,18 @@ const Picker = (() => {
     $('pick').hidden = false;
     status();
   }
-  // Puts the photos in this order. voters: photo id -> names; the photo shows how many. label: what the order is, next to the number of photos.
-  function arrange(ids, voters, text) {
+  // Puts the photos in this order. voters: photo id -> names; the photo shows how many. label: what the order is, next to the number of photos. top: scroll to the start.
+  function arrange(ids, voters, text, top) {
     order = ids; label = text;
     for (const p of photos.values()) {
       p.voters = voters.get(p.id);
-      p.el.querySelector('.tally')?.remove();
-      if (p.voters) p.el.append(el('span', { className: 'tally', textContent: p.voters.length }));
+      const old = p.el.querySelector('.tally'), tally = p.voters && el('span', { className: 'tally', textContent: p.voters.length });
+      old?.remove();
+      if (tally) p.el.append(tally);
+      if (tally && tally.textContent !== old?.textContent && !calm.matches) tally.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 160, fill: 'backwards' });
       p.el.firstChild.setAttribute('aria-label', p.voters ? `${p.name}, ${many(p.voters.length, 'vote')}: ${p.voters.join(', ')}` : p.name);
     }
-    $('grid').append(...order.map(i => photos.get(i).el));
+    slide(() => { $('grid').append(...order.map(i => photos.get(i).el)); if (top) $('grid').scrollTop = 0; });
     status();
   }
   return { open, close, arrange, selected: () => [...selected] };

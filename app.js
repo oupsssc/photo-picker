@@ -360,12 +360,12 @@ async function votesOf(a) {
   return list.map(r => { const sent = new Set(r.photo_ids); return { id: r.id, name: r.name, ids: a.photos.map(p => p.id).filter(i => sent.has(i)) }; });
 }
 // Puts the votes that are turned on into Photos: most voted first, then album order, with the number on the photo. Never stored.
-function showVotes(a) {
+function showVotes(a, top = false) {
   const on = a.votes.filter(v => a.shown.has(v.id)), voters = new Map();   // photo id -> names
   for (const v of on) for (const i of v.ids) voters.set(i, [...(voters.get(i) || []), v.name]);
   const count = p => voters.get(p.id)?.length || 0;
   Picker.arrange([...a.photos].sort((x, y) => count(y) - count(x)).map(p => p.id), voters,
-    !on.length ? '' : on.length === 1 ? on[0].name : allOn(a) ? 'All votes' : many(on.length, 'vote'));
+    !on.length ? '' : on.length === 1 ? on[0].name : allOn(a) ? 'All votes' : many(on.length, 'vote'), top);
 }
 const allOn = a => a.votes.length > 0 && a.shown.size === a.votes.length;
 // Takes in a fresh list. While all votes are on, new ones are on too.
@@ -416,7 +416,7 @@ function menuOf(a) {
 
 // The list under the Votes button. A name shows only that person's vote, a checkbox adds or removes one.
 function drawVotes() {
-  const a = here, turn = ids => { a.shown = new Set(ids); marks(); showVotes(a); $('grid').scrollTop = 0; };
+  const a = here, turn = ids => { a.shown = new Set(ids); marks(); showVotes(a, true); };
   const all = el('button', { textContent: 'All votes', onclick: () => turn(allOn(a) ? [] : a.votes.map(v => v.id)) });
   const rows = a.votes.map(v => {
     const box = el('input', { type: 'checkbox', ariaLabel: `Show ${v.name}`, onchange: () => turn(box.checked ? [...a.shown, v.id] : [...a.shown].filter(i => i !== v.id)) });
