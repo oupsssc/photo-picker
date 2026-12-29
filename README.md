@@ -17,11 +17,13 @@ Each word has one meaning, on screen and in the code.
 | **Pick** | A set of photos the owner saved under a name. It sits under its album in **Albums**. |
 | **Vote** | The photos one person chose and sent. One per person for each album or pick. |
 | **All votes** | Everyone's votes counted together. |
+| **Heart** | A quick reaction to a photo that others see live. Not stored and not counted. |
 
 | Button | Who | What it does |
 |---|---|---|
 | **Save pick** | Owner | Saves the selected photos as a pick under the open album or pick. |
 | **Vote** | Owner and guests | Sends the selected photos as a vote. Voting again replaces it. |
+| **♥** | Owner and guests | While it is on, clicking a photo sends a heart to everyone looking at the same album or pick. |
 
 ## How it works
 
@@ -63,6 +65,7 @@ There is no build step. The app is plain HTML, CSS and JavaScript, with [Supabas
 | `index.html`, `style.css` | The page and its look |
 | `app.js` | Sign-in, albums, picks, votes, sharing and uploading |
 | `picker.js` | Selecting photos: click, drag, larger view |
+| `hearts.js` | Live hearts, over Supabase Realtime |
 | `files.js`, `ui.js` | Small helpers |
 | `schema.sql` | Tables and access rules |
 | `config.js` | Supabase address and publishable key |

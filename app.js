@@ -28,7 +28,7 @@ async function route() {
   const now = ++visit, stale = () => now !== visit;
   if ($('panel').open) $('panel').close();
   $('menu').hidePopover(); $('votes').hidePopover();
-  $('home').hidden = true; heading('Photo picker'); here = null;
+  $('home').hidden = true; heading('Photo picker'); here = null; Hearts.leave();
   if (!SUPABASE_URL || !SUPABASE_KEY) return page(big('Not connected yet'), soft('Add the Supabase URL and publishable key to config.js.'));
   page(soft('Loading'));
   try {
@@ -319,8 +319,12 @@ async function openAlbum(token, session, stale) {
   if (!a.photos.length) return page(soft('There are no photos here yet.'));
   $('page').hidden = true;
   Picker.open({ token, n: a.n, owner: false, photos: a.photos.map((p, i) => ({ id: p.id, name: `Photo ${i + 1}`, src: file(p.thumb), full: file(p.path) })),
-    send: (name, ids) => rpc('send_picks', { p_token: token, p_response: voteId(token), p_name: name, p_photos: ids }) });
+    send: (name, ids) => rpc('send_picks', { p_token: token, p_response: voteId(token), p_name: name, p_photos: ids }),
+    ...hearts });
+  Hearts.join(token, Picker.heart);
 }
+
+const hearts = db ? { heart: Hearts.send, live: Hearts.joined } : {};
 
 async function openOwn({ album, pick }, stale) {
   const all = [];
@@ -350,7 +354,9 @@ async function openOwn({ album, pick }, stale) {
     vote: async ids => {
       await rpc('send_picks', { p_token: a.token, p_response: a.id, p_name: 'Me', p_photos: ids });
       setVotes(a, await votesOf(a));
-    } });
+    },
+    ...hearts });
+  Hearts.join(a.token, Picker.heart);
 }
 // The votes for this level: the owner's own, then the newest first (table "responses"), without photos that are gone.
 async function votesOf(a) {

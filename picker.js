@@ -1,7 +1,7 @@
 // The screen for selecting photos: all of them on the left, copies of the selected ones on the right.
 const Picker = (() => {
   const photos = new Map();        // id -> {id, name, src, full, el: tile on the left, copy: tile on the right}, in album order
-  let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null, vote = null;
+  let selected = [], n = 0, key = '', send = null, owner = false, empty = '', saveGoal = null, suggest = null, vote = null, sendHeart = null, live = null;
   let order = [], label = '';      // ids as shown on the left, and what they are sorted by
 
   const recall = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
@@ -22,7 +22,7 @@ const Picker = (() => {
   // The owner names a pick when saving it: the first press shows the field, the second one saves.
   function askName(on) {
     if (!owner) return;
-    $('who').hidden = !on; $('voteBtn').hidden = on || !vote;
+    $('who').hidden = !on; $('voteBtn').hidden = on || !vote; $('heartBtn').hidden = on || !sendHeart;
     $('sendBtn').textContent = on ? 'Save' : 'Save pick';
     if (on) { $('who').value = suggest(); $('who').select(); }
   }
@@ -153,7 +153,7 @@ const Picker = (() => {
   }
   document.addEventListener('pointerdown', e => {
     const t = e.target.closest('.tile');
-    if (!t || e.button || d) return;
+    if (!t || e.button || d || hearting) return;
     d = { el: t, id: t.dataset.id, home: t.closest('#from,#to'), x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, pid: e.pointerId, touch: e.pointerType === 'touch' };
     if (d.touch) d.t = setTimeout(lift, 280);
   });
@@ -170,6 +170,7 @@ const Picker = (() => {
   let last = null;                 // the previous click, to tell a double click
   document.addEventListener('click', e => {
     if (justDragged || $('view').open) return;
+    if (hearting && e.target.closest('.pick')) { last = null; return tap(e.target.closest('.tile'), e.target.closest('.tile').dataset.id, e); }
     // The first click has already selected or removed the photo, so a double click undoes that and opens it.
     if (last && e.detail && e.timeStamp - last.time < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 8) {
       const { id, before, side } = last;
@@ -224,6 +225,7 @@ const Picker = (() => {
   $('next').onclick = () => step(1);
   $('toggle').onclick = () => { if (move(cur)) enlarge(cur); };
   $('view').onclick = e => {
+    if (hearting && e.target === $('big')) return tap($('big'), cur, e);
     if (!e.target.closest('button,img,#names')) return $('view').close();
     if (e.detail) $('view').focus();   // keep the focus ring for people who tab to the buttons
   };
@@ -233,6 +235,47 @@ const Picker = (() => {
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); $('view').focus(); step(e.key === 'ArrowLeft' ? -1 : 1); }
     if (e.key === ' ' && !e.target.closest('button')) { e.preventDefault(); if (!e.repeat) $('toggle').click(); }
   });
+
+  /* ---------- Hearts ---------- */
+  // While the heart button is on, clicking a photo sends a heart instead of selecting it.
+  let hearting = false;
+  function heartMode(on) {
+    hearting = on;
+    $('heartBtn').ariaPressed = String(on);
+    $('pick').classList.toggle('hearting', on); $('view').classList.toggle('hearting', on);
+  }
+  $('heartBtn').onclick = () => {
+    heartMode(!hearting);
+    if (hearting && !live()) say('Not connected right now, so only you will see your hearts.');
+  };
+  function tap(target, id, e) {
+    const r = target.getBoundingClientRect();
+    const [x, y] = e.detail ? [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] : [.5, .5];   // keyboard: the middle
+    float(r.left + x * r.width, r.top + y * r.height);
+    sendHeart(id, x, y);
+  }
+  function float(x, y) {
+    if (document.querySelectorAll('.heart').length >= 40) return;
+    const h = $('heartBtn').firstElementChild.cloneNode(true), side = Math.random() * 40 - 20;
+    h.setAttribute('class', 'heart'); h.style.left = `${x}px`; h.style.top = `${y}px`;
+    ($('view').open ? $('view') : document.body).append(h);
+    h.animate(calm.matches ? [{ opacity: 1 }, { opacity: 0 }] : [
+      { transform: 'scale(.3)', opacity: 0 },
+      { transform: `translate(${side * .2}px,-14px) scale(1.25)`, opacity: 1, offset: .18 },
+      { transform: `translate(${side * .5}px,-40px) scale(1)`, opacity: 1, offset: .5 },
+      { transform: `translate(${side}px,-100px) scale(.9)`, opacity: 0 }], { duration: 1100, easing: 'ease-out' }).onfinish = () => h.remove();
+  }
+  // A heart from someone else, at x and y (0 to 1) on the photo.
+  function heart(id, x, y) {
+    const p = photos.get(id), part = v => v >= 0 && v <= 1 ? v : .5;
+    if (!p || document.hidden) return;
+    const open = $('view').open, r = (open ? $('big') : p.el).getBoundingClientRect(), box = $('grid').getBoundingClientRect();
+    const left = r.left + part(x) * r.width, top = r.top + part(y) * r.height;
+    if (open) { if (cur === id) float(left, top); return; }
+    if (r.bottom < box.top + 24) return;
+    if (r.top > box.bottom - 24) return;
+    float(left, Math.max(box.top + 12, Math.min(top, box.bottom - 12)));
+  }
 
   /* ---------- Clear, save, vote ---------- */
   $('clear').onclick = () => { const old = selected; selected = []; old.forEach(i => mark(photos.get(i))); status(); remember(); };
@@ -270,17 +313,18 @@ const Picker = (() => {
   };
 
   function close() {
-    drop(false);
+    drop(false); heartMode(false);
     if ($('view').open) $('view').close();
     photos.clear(); selected = []; order = []; label = '';
     $('grid').replaceChildren(); $('pool').replaceChildren();
     $('pick').hidden = true;
   }
   // album: {token, n, photos: [{id, name, src, full}], owner, saveGoal?(n), suggest?(): name for a new pick, empty?: text without photos,
-  //   send(name, ids): saves the owner's pick or sends the guest's vote, vote?(ids): sends the owner's vote}
+  //   send(name, ids): saves the owner's pick or sends the guest's vote, vote?(ids): sends the owner's vote,
+  //   heart?(id, x, y): sends a heart, live(): whether others get it now}
   function open(album) {
     close();
-    ({ owner, send, saveGoal, suggest, vote, empty = 'Add photos under Settings.' } = album);
+    ({ owner, send, saveGoal, suggest, vote, heart: sendHeart, live, empty = 'Add photos under Settings.' } = album);
     $('send').hidden = !album.photos.length;
     $('want').hidden = owner && !!album.photos.length;
     $('goal').hidden = !$('want').hidden;
@@ -291,7 +335,7 @@ const Picker = (() => {
     $('who').value = owner ? '' : old.name || ''; $('who').hidden = owner;
     $('who').placeholder = $('who').ariaLabel = owner ? 'Name' : 'Your name';
     $('who').maxLength = owner ? 100 : 60; $('who').autocomplete = owner ? 'off' : 'name';
-    $('voteBtn').hidden = !vote;
+    $('voteBtn').hidden = !vote; $('heartBtn').hidden = !sendHeart;
     $('sendBtn').textContent = owner ? 'Save pick' : 'Vote';
     for (const a of album.photos) {
       const p = { ...a, copy: null };
@@ -320,5 +364,5 @@ const Picker = (() => {
     slide(() => { $('grid').append(...order.map(i => photos.get(i).el)); if (top) $('grid').scrollTop = 0; });
     status();
   }
-  return { open, close, arrange, selected: () => [...selected] };
+  return { open, close, arrange, heart, selected: () => [...selected] };
 })();

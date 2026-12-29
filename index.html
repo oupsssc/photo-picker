@@ -23,7 +23,7 @@
 <div class="bar"><h2>Selected</h2><button id="clear">Clear</button></div>
 <div id="count"><span id="got" aria-live="polite"></span> / <span id="want"></span><input id="goal" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="How many to select" title="How many to select" hidden></div><p id="left"></p>
 <div class="grid" id="pool"></div>
-<form id="send"><input id="who" class="field" aria-label="Your name" placeholder="Your name" maxlength="60" autocomplete="name"><button id="sendBtn" class="solid">Vote</button><button id="voteBtn" type="button" class="line" hidden>Vote</button></form>
+<form id="send"><input id="who" class="field" aria-label="Your name" placeholder="Your name" maxlength="60" autocomplete="name"><button id="sendBtn" class="solid">Vote</button><button id="voteBtn" type="button" class="line" hidden>Vote</button><button id="heartBtn" type="button" aria-pressed="false" aria-label="Send hearts" title="Send hearts" hidden><svg viewBox="0 0 24 24"><path d="M12 20.5C5.5 15.8 3 12.7 3 9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 3.7-2.5 6.8-9 11.5z"/></svg></button></form>
 </aside>
 </div>
 
@@ -40,6 +40,7 @@
 <script src="ui.js"></script>
 <script src="files.js"></script>
 <script src="picker.js"></script>
+<script src="hearts.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
