@@ -272,7 +272,7 @@ const Picker = (() => {
       at(.6, -30, 'scale(1)', .8, .2),
       at(1, -74, `rotate(${sway * .7}deg)`, .8, .45),
       at(-.8, -131, `rotate(${-sway * .7}deg)`, .8, .74),
-      at(.3, -175, 'scale(.8)', 0, 1)], { duration: 1600 }).onfinish = () => h.remove();
+      at(.3, -175, 'scale(.8)', 0, 1)], { duration: 1200 }).onfinish = () => h.remove();
   }
   // The edge of Photos that is nearer to the photo glows for a second. More hearts keep it glowing.
   function glow(edge) {
